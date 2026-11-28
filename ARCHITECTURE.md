@@ -109,11 +109,27 @@ Described in [docs/architecture/context-management.md](docs/architecture/context
 
 Described in [docs/architecture/device-compatibility.md](docs/architecture/device-compatibility.md).
 
+## Voice (phase 2, ADR 0011)
+
+```
+VoiceScreen ─ VoiceService ─┬─ AudioCapturePort  (Kotlin VoiceCapture: AudioRecord VOICE_RECOGNITION + NS/AGC/AEC)
+                            ├─ HighPassFilter → Endpointer (adaptive noise floor) → FSMN VAD trim → normalise
+                            ├─ SpeechToTextPort  (WhisperEngine: RNE createWhisperSpeechToText, local verified files)
+                            ├─ transcriptFilter → romanUrdu (Devanagari/Urdu → Roman Urdu)
+                            ├─ ChatService.send(text, { voice: true })   (same conversation, voice prompt addendum)
+                            └─ SentenceChunker → TtsPort (Kotlin SpeechSynth: Android TextToSpeech, offline voices first)
+```
+
+- `VoiceService` is a small state machine (idle → preparing → listening → transcribing → thinking → speaking). Turn
+  counters make every async step cancellable; a tap during speech interrupts it and starts listening.
+- The model manager owns voice models like chat models (`kind: 'stt'`) and unloads the speech runtime before
+  deleting their files.
+- `resourceModel.ts` decides which models are offered (see device-compatibility.md).
+
 ## Extensibility (deliberately out of scope for v1)
 
 These are not implemented. The ports make them additive later:
 
-- Voice (an STT/TTS module next to `chat`).
 - Tools and agents (`ResearchPort`-style ports; the model currently has **no tools**, by design).
 - Additional search providers (`WebSearchProvider` in the proxy).
 - Additional models (manifest entries).

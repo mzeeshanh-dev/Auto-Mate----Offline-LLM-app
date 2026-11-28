@@ -17,11 +17,22 @@ import {
   type Manifest,
   type ModelEntry,
 } from '../catalog/manifest';
+import { assessCompatibility, type CompatibilityReport } from '../compatibility/compatibility';
 import {
-  assessCompatibility,
-  canLoadNow,
-  type CompatibilityReport,
-} from '../compatibility/compatibility';
+  EMPTY_CALIBRATION,
+  assessResources,
+  freeNow,
+  isOffered,
+  predictedFootprint,
+  theoreticalFootprint,
+  weightsBytes,
+  withMeasurement,
+  withReading,
+  type Calibration,
+  type MemoryReading,
+  type ResourceAssessment,
+} from '../compatibility/resourceModel';
+import type { CalibrationStore } from '../repositories/CalibrationRepository';
 import {
   isActive,
   isInstalled,
@@ -31,7 +42,12 @@ import {
   type DownloadState,
 } from '../download/downloadMachine';
 import type { ModelRepository } from '../repositories/ModelRepository';
-import type { InferenceEngine, InstalledModelFiles } from '../runtime/types';
+import type {
+  InferenceEngine,
+  InstalledModelFiles,
+  InstalledSpeechFiles,
+  SpeechRuntimePort,
+} from '../runtime/types';
 
 export interface ModelView {
   readonly entry: ModelEntry;
@@ -40,6 +56,8 @@ export interface ModelView {
   readonly bytesTotal: number;
   readonly errorCode: string | null;
   readonly compatibility: CompatibilityReport | null;
+  /** Memory/speed estimate for this device; null until device info is read. */
+  readonly resources: ResourceAssessment | null;
   /** Download is enqueued but waiting for a network/unmetered network. */
   readonly waitingForNetwork: boolean;
   readonly startedAt: number | null;
@@ -51,6 +69,26 @@ export interface ModelsState {
   readonly models: Readonly<Record<string, ModelView>>;
   readonly activeModelId: string | null;
   readonly ready: boolean;
+  /** Bytes stored under the models root (installed + partial), when known. */
+  readonly storageBytes: number | null;
+  readonly calibration: Calibration;
+}
+
+/** Whether a model is shown for download on this device (installed ones always are). */
+export function isListed(v: ModelView): boolean {
+  if (v.state !== 'IDLE' || v.compatibility === null || v.resources === null) {
+    return true;
+  }
+  return v.compatibility.verdict !== 'unsupported' && isOffered(v.resources);
+}
+
+export function memoryReadingOf(device: DeviceInfo): MemoryReading {
+  return {
+    totalRamBytes: device.totalRamBytes,
+    availRamBytes: device.availRamBytes,
+    lowMemThresholdBytes: device.lowMemThresholdBytes,
+    appPssBytes: device.appPssBytes,
+  };
 }
 
 /** Translate native error strings into stable app codes. */
@@ -98,6 +136,8 @@ export interface ModelManagerDeps {
   readonly repository: ModelRepository;
   readonly settings: SettingsService;
   readonly engine: InferenceEngine | null;
+  readonly speech?: SpeechRuntimePort | null;
+  readonly calibration?: CalibrationStore | null;
   readonly manifest?: unknown;
   readonly pollIntervalMs?: number;
   readonly now?: () => number;
@@ -107,6 +147,9 @@ export class ModelManager implements ModelPort {
   readonly manifest: Manifest;
   private readonly store: Store<ModelsState>;
   private readonly installed = new Map<string, InstalledModelFiles>();
+  private readonly installedSpeech = new Map<string, InstalledSpeechFiles>();
+  /** PSS (kB) right before the engine loaded a model; used to measure its real footprint. */
+  private loadBaseline: { modelId: string; pssKb: number } | null = null;
   private readonly pausedByUser = new Set<string>();
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private polling = false;
@@ -125,6 +168,7 @@ export class ModelManager implements ModelPort {
         bytesTotal: totalSize(entry),
         errorCode: null,
         compatibility: null,
+        resources: null,
         waitingForNetwork: false,
         startedAt: null,
         finishedAt: null,
@@ -135,6 +179,8 @@ export class ModelManager implements ModelPort {
       models,
       activeModelId: null,
       ready: false,
+      storageBytes: null,
+      calibration: EMPTY_CALIBRATION,
     });
   }
 
@@ -154,6 +200,14 @@ export class ModelManager implements ModelPort {
   // Startup reconciliation
 
   async init(): Promise<void> {
+    if (this.deps.calibration) {
+      try {
+        const calibration = await this.deps.calibration.load();
+        this.store.update(s => ({ ...s, calibration }));
+      } catch (e) {
+        logger.warn('models.calibration_load_failed', { code: toAppError(e).code });
+      }
+    }
     await this.refreshDevice();
     const records = await this.deps.repository.listDownloads();
     for (const entry of this.manifest.models) {
@@ -220,6 +274,7 @@ export class ModelManager implements ModelPort {
         ? settings.activeModelId
         : this.installed.keys().next().value ?? null;
     this.store.update(s => ({ ...s, activeModelId: active, ready: true }));
+    await this.refreshStorage();
 
     this.unsubscribeMemory = this.deps.files.onMemoryPressure(
       level => void this.onMemoryPressure(level),
@@ -240,15 +295,98 @@ export class ModelManager implements ModelPort {
   async refreshDevice(): Promise<void> {
     try {
       const device = await this.deps.files.getDeviceInfo();
+      const reading = memoryReadingOf(device);
+      const before = this.store.getSnapshot().calibration;
+      const calibration = withReading(before, reading);
       this.store.update(s => {
         const models: Record<string, ModelView> = {};
         for (const [id, v] of Object.entries(s.models)) {
-          models[id] = { ...v, compatibility: assessCompatibility(v.entry, device) };
+          models[id] = {
+            ...v,
+            compatibility: assessCompatibility(v.entry, device),
+            resources: assessResources(v.entry, reading, calibration),
+          };
         }
-        return { ...s, device, models };
+        return { ...s, device, models, calibration };
       });
+      if (calibration !== before) {
+        await this.saveCalibration(calibration);
+      }
     } catch (e) {
       logger.warn('models.device_info_failed', { code: toAppError(e).code });
+    }
+  }
+
+  async refreshStorage(): Promise<void> {
+    try {
+      const storageBytes = await this.deps.files.getModelStorageBytes();
+      this.store.update(s => ({ ...s, storageBytes }));
+    } catch (e) {
+      logger.warn('models.storage_read_failed', { code: toAppError(e).code });
+    }
+  }
+
+  private async saveCalibration(calibration: Calibration): Promise<void> {
+    try {
+      await this.deps.calibration?.save(calibration);
+    } catch (e) {
+      logger.warn('models.calibration_save_failed', { code: toAppError(e).code });
+    }
+  }
+
+  /**
+   * Called after a reply finished. The first reply after a fresh load measures
+   * the model's real memory footprint (PSS growth since just before loading);
+   * every reply updates its measured decode speed.
+   */
+  async recordGeneration(
+    modelId: string,
+    stats: { tokensPerSecond: number; generatedTokens: number },
+  ): Promise<void> {
+    if (stats.generatedTokens < 16 || stats.tokensPerSecond <= 0) {
+      return;
+    }
+    let entry: ModelEntry;
+    try {
+      entry = this.entry(modelId);
+    } catch {
+      return;
+    }
+    const cal = this.store.getSnapshot().calibration;
+    const previous = cal.measurements.find(m => m.modelId === modelId);
+    let footprintBytes = previous?.footprintBytes ?? 0;
+    const baseline = this.loadBaseline;
+    if (baseline && baseline.modelId === modelId) {
+      this.loadBaseline = null;
+      try {
+        const now = await this.deps.files.getRuntimeMetrics();
+        if (now.pssKb > 0 && baseline.pssKb > 0 && now.pssKb > baseline.pssKb) {
+          footprintBytes = (now.pssKb - baseline.pssKb) * 1024;
+        }
+      } catch {
+        // keep the previous footprint
+      }
+    }
+    const next = withMeasurement(cal, {
+      modelId,
+      footprintBytes,
+      predictedBytes: theoreticalFootprint(entry),
+      tokensPerSecond: stats.tokensPerSecond,
+      weightsBytes: weightsBytes(entry),
+      measuredAt: this.now(),
+    });
+    this.store.update(s => ({ ...s, calibration: next }));
+    await this.saveCalibration(next);
+    const device = this.store.getSnapshot().device;
+    if (device) {
+      const reading = memoryReadingOf(device);
+      this.store.update(s => {
+        const models: Record<string, ModelView> = {};
+        for (const [id, v] of Object.entries(s.models)) {
+          models[id] = { ...v, resources: assessResources(v.entry, reading, next) };
+        }
+        return { ...s, models };
+      });
     }
   }
 
@@ -264,10 +402,23 @@ export class ModelManager implements ModelPort {
     if (!files) {
       return null;
     }
-    return { ...files, displayName: this.entry(id).displayName };
+    const entry = this.entry(id);
+    return { ...files, displayName: entry.displayName, historyLimit: entry.historyLimit };
+  }
+
+  /** Installed speech-recognition model (best ranked), or null. */
+  getSpeechModel(): (InstalledSpeechFiles & { displayName: string }) | null {
+    const candidates = [...this.installedSpeech.values()]
+      .map(f => ({ files: f, entry: this.entry(f.modelId) }))
+      .sort((a, b) => a.entry.rank - b.entry.rank);
+    const best = candidates[0];
+    return best ? { ...best.files, displayName: best.entry.displayName } : null;
   }
 
   async setActiveModel(modelId: string): Promise<void> {
+    if (this.entry(modelId).kind !== 'llm') {
+      throw new AppError('VALIDATION_FAILED', 'Only chat models can be selected for chat');
+    }
     if (!this.installed.has(modelId)) {
       throw new AppError('MODEL_NOT_INSTALLED', 'Model is not installed');
     }
@@ -375,7 +526,12 @@ export class ModelManager implements ModelPort {
     await this.persist(modelId);
   }
 
-  async deleteModel(modelId: string): Promise<void> {
+  /**
+   * Removes a model completely: unloads it from memory first (deleting a
+   * memory-mapped file does not free its disk space until it is unmapped), then
+   * deletes installed, partial and staging files. Resolves with bytes freed.
+   */
+  async deleteModel(modelId: string): Promise<number> {
     const entry = this.entry(modelId);
     const engine = this.deps.engine;
     if (engine && engine.state.getSnapshot().modelId === modelId) {
@@ -384,10 +540,16 @@ export class ModelManager implements ModelPort {
       }
       await engine.unload();
     }
-    await this.deps.files.deleteModel(entry.id, entry.version);
+    const speech = this.deps.speech;
+    if (speech && speech.loadedModelId() === modelId) {
+      await speech.unload();
+    }
+    this.pausedByUser.add(modelId);
+    const freed = await this.deps.files.deleteModel(entry.id, entry.version);
     await this.deps.repository.removeInstalled(entry.id, entry.version);
     await this.deps.repository.deleteDownload(entry.id, entry.version);
     this.installed.delete(modelId);
+    this.installedSpeech.delete(modelId);
     this.patch(modelId, {
       state: 'IDLE',
       bytesDone: 0,
@@ -400,7 +562,49 @@ export class ModelManager implements ModelPort {
       this.store.update(s => ({ ...s, activeModelId: next }));
       await this.deps.settings.update({ activeModelId: next });
     }
-    logger.info('models.deleted', { modelId });
+    logger.info('models.deleted', { modelId, mb: Math.round(freed / 1024 ** 2) });
+    await this.refreshStorage();
+    await this.refreshDevice();
+    return freed;
+  }
+
+  /**
+   * Removes every downloaded model and all partial downloads. Anything left in
+   * the models folder (including files from older app versions) is swept.
+   * Resolves with bytes freed.
+   */
+  async deleteAllModels(): Promise<number> {
+    const engine = this.deps.engine;
+    if (engine && engine.state.getSnapshot().status === 'generating') {
+      throw new AppError('RUNTIME_BUSY', 'Stop the current response before removing models');
+    }
+    await engine?.unload();
+    await this.deps.speech?.unload();
+    const before = await this.deps.files.getModelStorageBytes().catch(() => 0);
+    for (const entry of this.manifest.models) {
+      this.pausedByUser.add(entry.id);
+      await this.deps.files.deleteModel(entry.id, entry.version);
+      await this.deps.repository.removeInstalled(entry.id, entry.version);
+      await this.deps.repository.deleteDownload(entry.id, entry.version);
+      this.installed.delete(entry.id);
+      this.installedSpeech.delete(entry.id);
+      this.patch(entry.id, {
+        state: 'IDLE',
+        bytesDone: 0,
+        errorCode: null,
+        startedAt: null,
+        finishedAt: null,
+        waitingForNetwork: false,
+      });
+    }
+    await this.deps.files.cleanupOrphans([]);
+    this.store.update(s => ({ ...s, activeModelId: null }));
+    await this.deps.settings.update({ activeModelId: null });
+    const after = await this.deps.files.getModelStorageBytes().catch(() => 0);
+    this.store.update(s => ({ ...s, storageBytes: after }));
+    await this.refreshDevice();
+    logger.info('models.deleted_all');
+    return Math.max(0, before - after);
   }
 
   /** Full SHA-256 re-check of installed files (slow: reads every byte). */
@@ -418,15 +622,40 @@ export class ModelManager implements ModelPort {
     return true;
   }
 
-  /** Validates a model can be loaded now (memory) before the engine is asked to load it. */
+  /**
+   * Validates a model can be loaded now, using the calibrated footprint and the
+   * memory Android reports as available above its low-memory threshold. Also
+   * records the process PSS before loading, to measure the real footprint.
+   */
   async preloadCheck(modelId: string): Promise<void> {
     await this.refreshDevice();
-    const device = this.store.getSnapshot().device;
+    const snapshot = this.store.getSnapshot();
+    const device = snapshot.device;
+    const entry = this.entry(modelId);
     if (device) {
-      const check = canLoadNow(this.entry(modelId), device);
-      if (!check.ok) {
-        throw new AppError('INSUFFICIENT_MEMORY', check.reason ?? 'Not enough memory');
+      const engine = this.deps.engine;
+      const loadedId = engine?.state.getSnapshot().modelId ?? null;
+      const held =
+        loadedId && loadedId !== modelId
+          ? predictedFootprint(this.entry(loadedId), snapshot.calibration)
+          : 0;
+      const needed = predictedFootprint(entry, snapshot.calibration);
+      const available = freeNow(memoryReadingOf(device), held);
+      if (needed > available) {
+        const gb = (b: number) => `${(b / 1024 ** 3).toFixed(1)} GB`;
+        throw new AppError(
+          'INSUFFICIENT_MEMORY',
+          `${entry.displayName} needs about ${gb(needed)} of memory; ${gb(
+            available,
+          )} is free right now. Close other apps and try again.`,
+        );
       }
+    }
+    try {
+      const metrics = await this.deps.files.getRuntimeMetrics();
+      this.loadBaseline = { modelId, pssKb: metrics.pssKb };
+    } catch {
+      this.loadBaseline = null;
     }
   }
 
@@ -572,7 +801,7 @@ export class ModelManager implements ModelPort {
           errorCode: null,
         });
         await this.persist(id);
-        if (!this.store.getSnapshot().activeModelId) {
+        if (entry.kind === 'llm' && !this.store.getSnapshot().activeModelId) {
           await this.setActiveModel(id);
         }
         logger.info('models.installed', {
@@ -628,20 +857,29 @@ export class ModelManager implements ModelPort {
       }
       paths[expected.role] = actual.absolutePath;
     }
-    const files: InstalledModelFiles = {
-      modelId: entry.id,
-      version: entry.version,
-      modelPath: paths.model!,
-      tokenizerPath: paths.tokenizer!,
-      tokenizerConfigPath: paths.tokenizer_config!,
-      contextLength: entry.contextLength,
-    };
-    this.installed.set(entry.id, files);
+    if (entry.kind === 'stt') {
+      this.installedSpeech.set(entry.id, {
+        modelId: entry.id,
+        version: entry.version,
+        modelPath: paths.model!,
+        tokenizerPath: paths.tokenizer!,
+        vadPath: paths.vad!,
+      });
+    } else {
+      this.installed.set(entry.id, {
+        modelId: entry.id,
+        version: entry.version,
+        modelPath: paths.model!,
+        tokenizerPath: paths.tokenizer!,
+        tokenizerConfigPath: paths.tokenizer_config!,
+        contextLength: entry.contextLength,
+      });
+    }
     await this.deps.repository.markInstalled(
       entry.id,
       entry.version,
       JSON.stringify(entry),
-      files.modelPath.replace(/\/[^/]+$/, ''),
+      paths.model!.replace(/\/[^/]+$/, ''),
       this.now(),
     );
     return true;

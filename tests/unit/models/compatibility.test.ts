@@ -1,7 +1,6 @@
 import { BUNDLED_MANIFEST, parseManifest } from '../../../src/modules/models/catalog/manifest';
 import {
   assessCompatibility,
-  canLoadNow,
   deviceTier,
   requiredStorage,
   type DeviceCapabilities,
@@ -85,10 +84,5 @@ describe('assessCompatibility', () => {
 
   it('requires artifact size plus headroom in storage', () => {
     expect(requiredStorage(entry)).toBeGreaterThan(530_000_000);
-  });
-
-  it('refuses to load when free memory is clearly insufficient', () => {
-    expect(canLoadNow(entry, device({ availRamBytes: 0.3 * GiB })).ok).toBe(false);
-    expect(canLoadNow(entry, device({ availRamBytes: 2 * GiB })).ok).toBe(true);
   });
 });

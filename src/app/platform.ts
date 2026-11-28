@@ -6,6 +6,12 @@ import { ExecuTorchEngine } from '../infrastructure/executorch/ExecuTorchEngine'
 import { openOpSqliteDatabase } from '../infrastructure/database/OpSqliteDatabase';
 import { nativeModelFiles } from '../infrastructure/native/AutoMateNative';
 import { NetworkMonitor } from '../infrastructure/networking/NetworkMonitor';
+import { WhisperEngine } from '../infrastructure/executorch/WhisperEngine';
+import {
+  NativeAudioCapture,
+  NativeTts,
+  androidPermissions,
+} from '../infrastructure/voice/NativeVoice';
 import { HttpSearchClient } from '../modules/search/services/SearchClient';
 import { isHttpsBaseUrl } from '../modules/settings/types';
 import type { PlatformDeps } from './composition';
@@ -18,6 +24,12 @@ export async function createPlatformDeps(): Promise<PlatformDeps> {
     files: nativeModelFiles,
     engine: new ExecuTorchEngine(),
     network: new NetworkMonitor(),
+    voice: {
+      audio: new NativeAudioCapture(),
+      stt: new WhisperEngine(),
+      tts: new NativeTts(),
+      permissions: androidPermissions,
+    },
     searchClientFor: url => (isHttpsBaseUrl(url) ? new HttpSearchClient(url) : null),
   };
 }

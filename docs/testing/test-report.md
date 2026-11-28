@@ -93,3 +93,40 @@ Some screens (`ChatScreen`, `SettingsScreen`, `ModelsScreen`) are only partly co
 6. **Possible flaky failure.** One component test failed once on a cold Jest cache. It did not reproduce in 7
    subsequent runs (3 full and 4 component-only). The likely cause is the 5 s default timeout during cold
    transformation; `testTimeout` was raised to 20 s. Monitor in CI.
+
+---
+
+# Phase 2 run — 2026-11-29
+
+| Step | Command | Result |
+|---|---|---|
+| Typecheck (app + tests) | `npx tsc --noEmit` | ✅ 0 errors |
+| Typecheck (proxy) | `npx tsc -p proxy/tsconfig.json` | ✅ 0 errors |
+| Lint | `npx eslint . --ext .ts,.tsx,.js --max-warnings 0` | ✅ 0 warnings |
+| Format | `npx prettier --check …` | ✅ clean |
+| Jest | `npx jest --coverage` | ✅ **28/28 suites, 396/396 tests** |
+| Kotlin, codegen, release bundle | `gradlew :app:compileReleaseKotlin --offline -PreactNativeArchitectures=arm64-v8a` | ✅ BUILD SUCCESSFUL in 4m 15s |
+| Device / E2E | — | ⏳ not executed |
+
+New suites:
+- `tests/unit/voice/text.test.ts`
+- `tests/unit/voice/audio.test.ts`
+- `tests/unit/voice/voiceService.test.ts`
+- `tests/unit/models/resourceModel.test.ts`
+- `tests/unit/models/modelManagerPhase2.test.ts`
+- `tests/unit/chat/phase2Prompting.test.ts`
+- `tests/component/voiceUi.test.tsx`
+
+Coverage: 84.8 % statements, 75.0 % branches, 76.3 % functions, **85.5 % lines**.
+
+Not covered by Jest (native, device only):
+- `WhisperEngine.ts`
+- `NativeVoice.ts`
+- `VoiceCapture.kt`
+- `SpeechSynth.kt`
+
+Test infrastructure changes:
+- Reanimated is replaced in Jest by a small deterministic stand-in (`tests/setup/jest.setup.ts`). The official mock
+  needs the native worklets runtime.
+- One context-budget test now uses a 900-token cache instead of 600, because the new system prompt is longer. This
+  exposed a real problem: small context windows had no room left. It is fixed by the compact prompt (PR-04).

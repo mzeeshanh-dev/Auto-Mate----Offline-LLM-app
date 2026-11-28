@@ -1,5 +1,6 @@
 import React, { memo } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { AlertTriangle, Copy, Cpu, Globe, Info, RefreshCw, Brain } from 'lucide-react-native';
 import { AppText, Badge, IconButton } from '../../../shared/components/primitives';
@@ -8,6 +9,7 @@ import { SourceList } from '../../search/components/SourceList';
 import type { SourceRecord } from '../../search/types';
 import { NOTICE_TEXT, type Message } from '../types';
 import { MarkdownMessage } from './MarkdownMessage';
+import { TypingIndicator } from './TypingIndicator';
 
 export function formatTimestamp(ts: number): string {
   const d = new Date(ts);
@@ -53,7 +55,8 @@ function MessageBubbleImpl({
   const textColor = isUser ? colors.userBubbleText : colors.text;
 
   return (
-    <View
+    <Animated.View
+      entering={(isUser ? FadeInUp : FadeInDown).duration(260)}
       testID={`message-${message.role}`}
       style={[
         styles.container,
@@ -66,11 +69,14 @@ function MessageBubbleImpl({
           {
             backgroundColor: isUser ? colors.userBubble : colors.assistantBubble,
             borderRadius: radius.lg,
+            borderBottomRightRadius: isUser ? 6 : radius.lg,
+            borderTopLeftRadius: isUser ? radius.lg : 6,
             padding: spacing.md,
-            maxWidth: isUser ? '88%' : '100%',
+            maxWidth: isUser ? '86%' : '100%',
             borderWidth: isUser ? 0 : StyleSheet.hairlineWidth,
             borderColor: colors.border,
           },
+          isUser ? { elevation: 1 } : null,
         ]}
       >
         {isUser ? (
@@ -80,7 +86,7 @@ function MessageBubbleImpl({
         ) : message.content ? (
           <MarkdownMessage content={message.content} color={textColor} />
         ) : streaming ? (
-          <ActivityIndicator color={colors.secondary} accessibilityLabel="Generating" />
+          <TypingIndicator />
         ) : null}
 
         {message.notice ? (
@@ -139,7 +145,7 @@ function MessageBubbleImpl({
           />
         ) : null}
       </View>
-    </View>
+    </Animated.View>
   );
 }
 

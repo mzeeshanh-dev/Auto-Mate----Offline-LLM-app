@@ -75,3 +75,18 @@ export interface InferenceEngine {
   /** Real KV-cache capacity of the loaded model (tokens), or null when not loaded. */
   contextCapacity(): number | null;
 }
+
+/** Local files of an installed, integrity-verified speech-recognition model. */
+export interface InstalledSpeechFiles {
+  readonly modelId: string;
+  readonly version: string;
+  readonly modelPath: string;
+  readonly tokenizerPath: string;
+  readonly vadPath: string;
+}
+
+/** What the model manager needs from the speech runtime (to unload before deleting files). */
+export interface SpeechRuntimePort {
+  loadedModelId(): string | null;
+  unload(): Promise<void>;
+}

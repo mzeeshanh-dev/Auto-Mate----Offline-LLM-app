@@ -14,6 +14,11 @@ export interface ContextInput {
   /** Already-sanitised, delimited evidence block from web research. */
   readonly evidence?: string | null;
   readonly countTokens?: (text: string) => number;
+  /**
+   * Upper bound on history messages sent to the model (newest kept). Small
+   * models answer faster and copy earlier replies less with a short history.
+   */
+  readonly maxHistoryMessages?: number;
 }
 
 export interface BuiltContext {
@@ -24,6 +29,57 @@ export interface BuiltContext {
   /** Highest seq among dropped messages (for summarisation), or null. */
   readonly droppedUntilSeq: number | null;
   readonly usedSummary: boolean;
+  /** History messages excluded because they were part of a repetition loop. */
+  readonly loopExcludedCount: number;
+}
+
+/** Lowercase word set used to compare replies (punctuation and digits ignored). */
+function wordSet(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .replace(/[^\p{L}\s]/gu, ' ')
+      .split(/\s+/)
+      .filter(w => w.length > 1),
+  );
+}
+
+/** Jaccard similarity of two word sets (0..1). */
+export function similarity(a: string, b: string): number {
+  const x = wordSet(a);
+  const y = wordSet(b);
+  if (x.size === 0 || y.size === 0) {
+    return 0;
+  }
+  let inter = 0;
+  for (const w of x) {
+    if (y.has(w)) {
+      inter++;
+    }
+  }
+  return inter / (x.size + y.size - inter);
+}
+
+export const LOOP_SIMILARITY = 0.8;
+
+/**
+ * Finds assistant replies that repeat each other (for example the same refusal
+ * every turn). Every member of a repeated group is returned, so the model
+ * never sees the loop and cannot copy it again. The user turns that led to
+ * them are dropped by the caller together with the replies.
+ */
+export function findRepeatedReplies(history: readonly Message[]): Set<string> {
+  const replies = history.filter(m => m.role === 'assistant' && m.content.trim().length > 0);
+  const repeated = new Set<string>();
+  for (let i = 0; i < replies.length; i++) {
+    for (let j = i + 1; j < replies.length; j++) {
+      if (similarity(replies[i]!.content, replies[j]!.content) >= LOOP_SIMILARITY) {
+        repeated.add(replies[i]!.id);
+        repeated.add(replies[j]!.id);
+      }
+    }
+  }
+  return repeated;
 }
 
 function isEligible(m: Message): boolean {
@@ -71,7 +127,23 @@ export function buildContext(input: ContextInput): BuiltContext {
     );
   }
 
-  const eligible = input.history.filter(isEligible);
+  // Drop repetition loops: the repeated replies and the user turns right before them.
+  const repeated = findRepeatedReplies(input.history.filter(isEligible));
+  const loopExcluded = new Set<string>(repeated);
+  input.history.forEach((m, i) => {
+    const next = input.history[i + 1];
+    if (m.role === 'user' && next && repeated.has(next.id)) {
+      loopExcluded.add(m.id);
+    }
+  });
+  let eligible = input.history.filter(m => isEligible(m) && !loopExcluded.has(m.id));
+  if (input.maxHistoryMessages !== undefined && eligible.length > input.maxHistoryMessages) {
+    eligible = eligible.slice(eligible.length - input.maxHistoryMessages);
+    // Never start the window with an orphan assistant reply.
+    if (eligible[0]?.role === 'assistant') {
+      eligible = eligible.slice(1);
+    }
+  }
   let remaining = input.promptBudgetTokens - fixedTokens;
 
   // Reserve room for the summary block if one exists; we decide to use it after selection.
@@ -135,5 +207,6 @@ export function buildContext(input: ContextInput): BuiltContext {
     droppedCount: dropped.length,
     droppedUntilSeq: dropped.length > 0 ? dropped[dropped.length - 1]!.seq : null,
     usedSummary,
+    loopExcludedCount: loopExcluded.size,
   };
 }

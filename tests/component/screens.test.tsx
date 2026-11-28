@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { Alert } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { createAppServices, type AppServices } from '../../src/app/composition';
 import { ServicesProvider } from '../../src/app/providers/ServicesProvider';
 import { ThemeProvider } from '../../src/app/theme/ThemeProvider';
@@ -14,6 +14,7 @@ import { ModelsScreen } from '../../src/modules/models/screens/ModelsScreen';
 import { SettingsScreen } from '../../src/modules/settings/screens/SettingsScreen';
 import { createTestDatabase } from '../support/NodeSqliteDatabase';
 import { FakeModelFiles } from '../support/FakeModelFiles';
+import { fakeVoicePlatform } from '../support/FakeVoice';
 import { FakeEngine } from '../support/fakes';
 
 const mockNavigation = { navigate: jest.fn(), setOptions: jest.fn(), setParams: jest.fn() };
@@ -50,6 +51,7 @@ async function services(files = new FakeModelFiles()): Promise<AppServices> {
     engine: new FakeEngine(),
     network: new NetworkMonitor(),
     searchClientFor: () => null,
+    voice: fakeVoicePlatform(),
   });
 }
 
@@ -83,12 +85,21 @@ describe('first launch', () => {
   it('Models screen shows real device facts, model details and a Download action', async () => {
     const s = await services();
     await show(s, <ModelsScreen />);
-    expect(screen.getByText('Qwen3 0.6B')).toBeTruthy();
-    expect(screen.getByText('Not installed')).toBeTruthy();
-    expect(screen.getByTestId('compat-badge')).toBeTruthy();
-    expect(screen.getByText('Compatible')).toBeTruthy();
+    const card = within(screen.getByTestId('model-card-qwen3-0.6b'));
+    expect(card.getByText('Qwen3 0.6B')).toBeTruthy();
+    expect(card.getByText('Not installed')).toBeTruthy();
+    expect(card.getByTestId('compat-badge')).toBeTruthy();
+    expect(card.getByText('Compatible')).toBeTruthy();
+    expect(card.getByTestId('resource-memory')).toBeTruthy();
+    expect(card.getByTestId('download-button')).toBeTruthy();
     expect(screen.getByText('Physical RAM (reported by Android)')).toBeTruthy();
-    expect(screen.getByTestId('download-button')).toBeTruthy();
+    // Voice models are listed in their own section.
+    expect(screen.getByTestId('model-card-whisper-base')).toBeTruthy();
+    // 7.6 GB phone with 3 GB free: the 4B model does not fit and is hidden, with the reason.
+    expect(screen.queryByTestId('model-card-qwen3-4b')).toBeNull();
+    expect(screen.getByTestId('hidden-models')).toBeTruthy();
+    await fireEvent.press(screen.getByText(/hidden on this phone/));
+    expect(screen.getByText(/Qwen3 4B/)).toBeTruthy();
   });
 
   it('download asks for confirmation, then enqueues the verified manifest request', async () => {
@@ -98,7 +109,9 @@ describe('first launch', () => {
       buttons?.find(b => b.text === 'Download')?.onPress?.();
     });
     await show(s, <ModelsScreen />);
-    await fireEvent.press(screen.getByTestId('download-button'));
+    await fireEvent.press(
+      within(screen.getByTestId('model-card-qwen3-0.6b')).getByTestId('download-button'),
+    );
     await new Promise(r => setTimeout(r, 0));
     expect(alert).toHaveBeenCalled();
     expect(files.enqueued).toHaveLength(1);
@@ -113,9 +126,9 @@ describe('unsupported device', () => {
     files.device = { ...files.device, abis: ['armeabi-v7a', 'armeabi'] };
     const s = await services(files);
     await show(s, <ModelsScreen />);
-    expect(screen.getByText('Unsupported')).toBeTruthy();
-    expect(screen.getByText(/64-bit processor/)).toBeTruthy();
     expect(screen.queryByTestId('download-button')).toBeNull();
+    await fireEvent.press(screen.getByText(/hidden on this phone/));
+    expect(screen.getAllByText(/64-bit processor/).length).toBeGreaterThan(0);
   });
 });
 

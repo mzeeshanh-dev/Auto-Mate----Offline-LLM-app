@@ -36,7 +36,37 @@ class AutoMateNativeModule(private val ctx: ReactApplicationContext) : NativeAut
   companion object {
     const val NAME = "AutoMateNative"
     const val MEMORY_EVENT = "AutoMateMemoryPressure"
+    const val AUDIO_EVENT = "AutoMateAudio"
+    const val AUDIO_ERROR_EVENT = "AutoMateAudioError"
+    const val TTS_EVENT = "AutoMateTts"
   }
+
+  private val voiceCapture = VoiceCapture(
+    ctx,
+    onChunk = { data, rms, seq ->
+      emit(AUDIO_EVENT, Arguments.createMap().apply {
+        putString("data", data)
+        putDouble("level", rms)
+        putInt("seq", seq)
+      })
+    },
+    onError = { code, message ->
+      emit(AUDIO_ERROR_EVENT, Arguments.createMap().apply {
+        putString("code", code)
+        putString("message", message)
+      })
+    },
+  )
+
+  private val speech = SpeechSynth(ctx) { id, event ->
+    emit(TTS_EVENT, Arguments.createMap().apply {
+      putString("id", id)
+      putString("event", event)
+    })
+  }
+
+  /** TTS calls get their own thread so a slow engine bind never delays downloads or audio. */
+  private val ttsThread = Executors.newSingleThreadExecutor()
 
   private val io = Executors.newSingleThreadExecutor()
 
@@ -58,14 +88,20 @@ class AutoMateNativeModule(private val ctx: ReactApplicationContext) : NativeAut
 
   override fun invalidate() {
     ctx.applicationContext.unregisterComponentCallbacks(memoryCallbacks)
+    voiceCapture.stop()
+    speech.shutdown()
+    ttsThread.shutdown()
     io.shutdown()
     super.invalidate()
   }
 
   private fun emitMemoryPressure(level: Int) {
+    emit(MEMORY_EVENT, Arguments.createMap().apply { putInt("level", level) })
+  }
+
+  private fun emit(event: String, params: com.facebook.react.bridge.WritableMap) {
     if (!ctx.hasActiveReactInstance()) return
-    val params = Arguments.createMap().apply { putInt("level", level) }
-    ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(MEMORY_EVENT, params)
+    ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(event, params)
   }
 
   private fun runAsync(promise: Promise, block: () -> Any?) {
@@ -74,7 +110,9 @@ class AutoMateNativeModule(private val ctx: ReactApplicationContext) : NativeAut
         val result = block()
         promise.resolve(if (result is Unit) null else result)
       } catch (e: SecurityException) {
-        promise.reject("UNSAFE_PATH", e.message, e)
+        promise.reject(if (e.message == "PERMISSION_DENIED") "PERMISSION_DENIED" else "UNSAFE_PATH", e.message, e)
+      } catch (e: IllegalStateException) {
+        promise.reject(e.message ?: "NATIVE_ERROR", e.message, e)
       } catch (e: IllegalArgumentException) {
         promise.reject("INVALID_ARGUMENT", e.message, e)
       } catch (e: Exception) {
@@ -120,6 +158,8 @@ class AutoMateNativeModule(private val ctx: ReactApplicationContext) : NativeAut
       .put("totalRamBytes", mem.totalMem)
       .put("availRamBytes", mem.availMem)
       .put("lowMemory", mem.lowMemory)
+      .put("lowMemThresholdBytes", mem.threshold)
+      .put("appPssBytes", Debug.getPss() * 1024L)
       .put("apiLevel", Build.VERSION.SDK_INT)
       .put("release", Build.VERSION.RELEASE ?: "")
       .put("abis", JSONArray(Build.SUPPORTED_ABIS.toList()))
@@ -136,8 +176,8 @@ class AutoMateNativeModule(private val ctx: ReactApplicationContext) : NativeAut
   }
 
   override fun getRuntimeMetrics(promise: Promise) = runAsync(promise) {
-    val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    val pss = am.getProcessMemoryInfo(intArrayOf(android.os.Process.myPid())).firstOrNull()?.totalPss ?: -1
+    // Debug.getPss(): this process's PSS in kB, read directly (not rate limited on API 29+).
+    val pss = Debug.getPss()
     val mem = memoryInfo()
     val (batteryPct, charging) = battery()
     JSONObject()
@@ -251,8 +291,67 @@ class AutoMateNativeModule(private val ctx: ReactApplicationContext) : NativeAut
   override fun deleteModel(modelId: String, version: String, promise: Promise) = runAsync(promise) {
     val key = DownloadRequest.keyFor(PathGuard.requireSafeId(modelId), PathGuard.requireSafeId(version))
     WorkManager.getInstance(ctx).cancelUniqueWork(key).result.get()
-    PathGuard.installDir(ctx, modelId, version).deleteRecursively()
-    PathGuard.tempDir(ctx, modelId, version).deleteRecursively()
+    val install = PathGuard.installDir(ctx, modelId, version)
+    val tmp = PathGuard.tempDir(ctx, modelId, version)
+    val staging = File(tmp.parentFile, "$version.staging")
+    val targets = listOf(install, tmp, staging)
+    val before = targets.sumOf { sizeOf(it) }
+    for (dir in targets) dir.deleteRecursively()
+    // Remove now-empty parent folders so nothing of the model is left behind.
+    for (parent in listOf(install.parentFile, tmp.parentFile)) {
+      if (parent != null && parent.isDirectory && parent.listFiles()?.isEmpty() == true) parent.delete()
+    }
+    val left = targets.filter { it.exists() }
+    if (left.isNotEmpty()) throw IllegalStateException("DELETE_INCOMPLETE")
+    before.toDouble()
+  }
+
+  override fun getModelStorageBytes(promise: Promise) = runAsync(promise) {
+    sizeOf(PathGuard.modelsRoot(ctx)).toDouble()
+  }
+
+  private fun sizeOf(f: File): Long =
+    if (!f.exists()) 0L else if (f.isFile) f.length() else f.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+
+  // ---- Voice: microphone capture and text-to-speech --------------------------
+
+  override fun startAudioCapture(sampleRate: Double, promise: Promise) = runAsync(promise) {
+    voiceCapture.start(sampleRate.toInt()).toString()
+  }
+
+  override fun stopAudioCapture(promise: Promise) = runAsync(promise) {
+    voiceCapture.stop()
+    Unit
+  }
+
+  private fun runTts(promise: Promise, block: () -> Any?) {
+    ttsThread.execute {
+      try {
+        val result = block()
+        promise.resolve(if (result is Unit) null else result)
+      } catch (e: Exception) {
+        promise.reject("TTS_FAILED", e.message, e)
+      }
+    }
+  }
+
+  override fun ttsInfo(promise: Promise) = runTts(promise) { speech.info().toString() }
+
+  override fun ttsSpeak(
+    text: String,
+    languageTag: String,
+    rate: Double,
+    utteranceId: String,
+    flush: Boolean,
+    promise: Promise,
+  ) = runTts(promise) {
+    require(languageTag.matches(Regex("^[a-z]{2,3}(-[A-Z]{2})?$"))) { "invalid language tag" }
+    require(utteranceId.length in 1..64) { "invalid utterance id" }
+    speech.speak(text, languageTag, rate.toFloat(), utteranceId, flush)
+  }
+
+  override fun ttsStop(promise: Promise) = runTts(promise) {
+    speech.stop()
     Unit
   }
 

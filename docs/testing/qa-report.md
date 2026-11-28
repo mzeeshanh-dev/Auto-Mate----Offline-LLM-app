@@ -77,3 +77,22 @@
 3. **Optional (web research):** create a Brave Search API key and deploy `proxy/`
    (`docs/deployment/search-proxy.md`). Then enter the URL in Settings.
 4. **Release:** create an upload keystore and configure signing (`docs/deployment/release.md`).
+
+---
+
+## Phase 2 addendum (2026-11-29)
+
+**Verdict:** releasable to the owner for device testing. Not releasable to users until DEV-20 … DEV-35 pass.
+
+| Risk | Status |
+|---|---|
+| R13 Kotlin untested | **Reduced:** all Kotlin, including the new voice code, compiles (Gradle). Runtime behaviour is unverified |
+| R14 (new) Whisper accuracy for Roman Urdu / noisy rooms | Open: needs device testing; layered noise handling implemented |
+| R15 (new) Hindi TTS voice not installed | Mitigated: falls back to en-IN reading Roman text |
+| R16 (new) Resource estimates conservative before calibration | Accepted: hidden models are listed with the reason and a re-check button |
+| R17 (new) Mic and TTS together (echo in hands-free mode) | Mitigated: listening starts only after the TTS "done" event; AEC enabled when available |
+
+Known limitations added:
+1. Roman Urdu transliteration is lossy for uncommon words.
+2. No speed estimate is shown until a model has been used once.
+3. Qwen3 4B is expected to be hidden on 8 GB phones with typical background load.

@@ -24,8 +24,24 @@ export interface Spec extends TurboModule {
   readInstallMarker(modelId: string, version: string): Promise<string>;
   /** SHA-256 (lowercase hex) of a file inside the models root. */
   sha256File(modelId: string, version: string, fileName: string): Promise<string>;
-  /** Deletes an installed model directory (and any partial download). */
-  deleteModel(modelId: string, version: string): Promise<void>;
+  /** Deletes an installed model directory, partial and staging files. Resolves with bytes freed. */
+  deleteModel(modelId: string, version: string): Promise<number>;
+  /** Total bytes currently stored under the models root (installed + partial). */
+  getModelStorageBytes(): Promise<number>;
+  /** Starts 16-bit mono microphone capture. JSON: which platform effects are active. */
+  startAudioCapture(sampleRate: number): Promise<string>;
+  stopAudioCapture(): Promise<void>;
+  /** JSON: TTS engine readiness and per-language availability. */
+  ttsInfo(): Promise<string>;
+  /** Queues (or, with flush, replaces) speech. Resolves "OK" or a reason code. */
+  ttsSpeak(
+    text: string,
+    languageTag: string,
+    rate: number,
+    utteranceId: string,
+    flush: boolean,
+  ): Promise<string>;
+  ttsStop(): Promise<void>;
   /** Removes model and temp directories not listed in keepJson ([{modelId,version}]). Returns count removed. */
   cleanupOrphans(keepJson: string): Promise<number>;
 }

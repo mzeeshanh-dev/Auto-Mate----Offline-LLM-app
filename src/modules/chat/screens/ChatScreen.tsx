@@ -1,13 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -15,13 +8,13 @@ import {
   AlertTriangle,
   Bookmark,
   Download,
-  History,
   MessageSquarePlus,
   Sparkles,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react-native';
+import { useKeyboardInset } from '../../../shared/hooks/useKeyboardInset';
 import { useServices, useStore } from '../../../app/providers/ServicesProvider';
 import { useTheme } from '../../../app/theme/ThemeProvider';
 import type { RootStackParamList, TabParamList } from '../../../app/navigation/types';
@@ -68,6 +61,7 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
   const { colors, spacing } = useTheme();
   const listRef = useRef<FlatList<Message>>(null);
   const [rememberText, setRememberText] = useState<string | null>(null);
+  const keyboard = useKeyboardInset();
 
   const active = modelsState.activeModelId ? models.getActiveModel() : null;
   const hasModel = active !== null;
@@ -100,11 +94,6 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
           ) : net.online ? (
             <Badge label="Online" tone="success" icon={Wifi} testID="status-online" />
           ) : null}
-          <IconButton
-            icon={History}
-            label="Conversation history"
-            onPress={() => navigation.navigate('History')}
-          />
           <IconButton
             testID="new-conversation"
             icon={MessageSquarePlus}
@@ -171,10 +160,7 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
 
   return (
     <Screen testID="chat-screen">
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <Animated.View ref={keyboard.ref} style={[styles.flex, keyboard.style]}>
         {!hasModel ? (
           <EmptyState
             testID="empty-no-model"
@@ -191,12 +177,44 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
             }
           />
         ) : state.messages.length === 0 ? (
-          <EmptyState
-            testID="empty-conversation"
-            icon={Sparkles}
-            title="How can I help?"
-            description="Answers are generated on this device. Web research is used only when needed and enabled, and its sources are shown."
-          />
+          <Animated.View entering={FadeIn.duration(320)} style={styles.flex}>
+            <EmptyState
+              testID="empty-conversation"
+              icon={Sparkles}
+              title="How can I help?"
+              description="Ask anything in English or Roman Urdu. Answers are generated privately on this phone."
+              action={
+                <View style={[styles.suggestions, { gap: spacing.sm }]}>
+                  {SUGGESTIONS.map((s, i) => (
+                    <Animated.View
+                      key={s}
+                      entering={FadeInDown.delay(120 + i * 70)
+                        .springify()
+                        .damping(16)}
+                    >
+                      <Pressable
+                        testID={`suggestion-${i}`}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          void chat.send(s);
+                          scrollToEnd();
+                        }}
+                        style={({ pressed }) => [
+                          styles.suggestion,
+                          {
+                            backgroundColor: pressed ? colors.accent : colors.surface,
+                            borderColor: colors.border,
+                          },
+                        ]}
+                      >
+                        <AppText variant="caption">{s}</AppText>
+                      </Pressable>
+                    </Animated.View>
+                  ))}
+                </View>
+              }
+            />
+          </Animated.View>
         ) : (
           <FlatList
             ref={listRef}
@@ -207,11 +225,15 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
             contentContainerStyle={{ padding: spacing.md, paddingBottom: spacing.xl }}
             onContentSizeChange={scrollToEnd}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
           />
         )}
 
         {state.busy && state.phase !== 'idle' ? (
-          <View
+          <Animated.View
+            entering={FadeInDown.duration(200)}
+            exiting={FadeOut.duration(150)}
+            layout={LinearTransition}
             style={[styles.phase, { backgroundColor: colors.accent }]}
             testID="activity-indicator"
             accessibilityLiveRegion="polite"
@@ -220,11 +242,12 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
             <AppText variant="caption" color={colors.accentText} style={{ marginLeft: spacing.sm }}>
               {PHASE_LABEL[state.phase]}
             </AppText>
-          </View>
+          </Animated.View>
         ) : null}
 
         {state.errorCode ? (
-          <View
+          <Animated.View
+            entering={FadeInDown.springify().damping(16)}
             style={[
               styles.error,
               { backgroundColor: colors.surfaceAlt, borderColor: colors.danger },
@@ -248,7 +271,7 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
               size={16}
               onPress={() => chat.clearError()}
             />
-          </View>
+          </Animated.View>
         ) : null}
 
         <Composer
@@ -260,8 +283,9 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
             scrollToEnd();
           }}
           onStop={() => chat.stop()}
+          onVoice={() => navigation.navigate('Voice')}
         />
-      </KeyboardAvoidingView>
+      </Animated.View>
 
       <PromptDialog
         visible={rememberText !== null}
@@ -283,11 +307,33 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
   );
 }
 
+const SUGGESTIONS = [
+  'Explain how compound interest works',
+  'Mujhe ek healthy breakfast ka plan batao',
+  'Write a polite email asking for leave',
+  'Give me 3 tips to focus while studying',
+] as const;
+
 const styles = StyleSheet.create({
+  suggestions: { width: '100%', alignItems: 'stretch', marginTop: 8 },
+  suggestion: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   flex: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  phase: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8 },
+  phase: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+    marginBottom: 4,
+  },
   error: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MessagesSquare, Pencil, Trash2 } from 'lucide-react-native';
 import { useServices, useStore } from '../../../app/providers/ServicesProvider';
 import { useTheme } from '../../../app/theme/ThemeProvider';
@@ -13,9 +13,8 @@ import { formatRelativeDate } from '../../../shared/utils/format';
 import { toAppError, userMessageFor } from '../../../core/errors/AppError';
 import { MAX_TITLE_LENGTH, type Conversation } from '../types';
 
-type Props = NativeStackScreenProps<RootStackParamList, 'History'>;
-
-export function HistoryScreen({ navigation }: Props): React.JSX.Element {
+export function HistoryScreen(): React.JSX.Element {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { conversations, chat } = useServices();
   const chatState = useStore(chat.state);
   const { colors, spacing, radius } = useTheme();

@@ -24,18 +24,53 @@ export const GenerationSettingsSchema = z.object({
 });
 export type GenerationSettings = z.infer<typeof GenerationSettingsSchema>;
 
+/**
+ * Temperature 0.1 is a product decision (phase 2): near-deterministic answers
+ * from small models. Repetition is countered by the repetition penalty and by
+ * the context builder dropping repeated assistant replies.
+ */
 export const DEFAULT_GENERATION_SETTINGS: GenerationSettings = {
-  temperature: 0.7,
+  temperature: 0.1,
   topP: 0.9,
   maxNewTokens: 512,
   contextTokens: 2048,
-  repetitionPenalty: 1.1,
+  repetitionPenalty: 1.15,
   enableThinking: false,
 };
 
+/** Spoken language for voice input and output. Roman Urdu = Urdu/Hindi written in Latin letters. */
+export const VoiceLanguageSchema = z.enum(['en', 'roman-ur']);
+export type VoiceLanguage = z.infer<typeof VoiceLanguageSchema>;
+
+export const VoiceSettingsSchema = z.object({
+  language: VoiceLanguageSchema,
+  /** Read assistant replies aloud in voice mode. */
+  autoSpeak: z.boolean(),
+  /** Start listening again after a spoken reply (hands-free conversation). */
+  handsFree: z.boolean(),
+  /** Text-to-speech rate (1 = normal). */
+  speechRate: z.number().min(0.5).max(2),
+  /** Seconds of silence after speech that end a voice turn. */
+  endOfSpeechSilenceSec: z.number().min(0.6).max(3),
+});
+export type VoiceSettings = z.infer<typeof VoiceSettingsSchema>;
+
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+  language: 'en',
+  autoSpeak: true,
+  handsFree: false,
+  speechRate: 1,
+  endOfSpeechSilenceSec: 1.2,
+};
+
+/** Bumped when stored settings need a one-time upgrade (see SettingsRepository.load). */
+export const SETTINGS_REVISION = 2;
+
 export const AppSettingsSchema = z.object({
+  settingsRevision: z.number().int().min(1),
   themeMode: ThemeModeSchema,
   generation: GenerationSettingsSchema,
+  voice: VoiceSettingsSchema,
   /** Explicit consent for online web research. Off until the user enables it. */
   webResearchEnabled: z.boolean(),
   /** Allow the assistant to decide automatically when to search (requires consent). */
@@ -55,8 +90,10 @@ export const AppSettingsSchema = z.object({
 export type AppSettings = z.infer<typeof AppSettingsSchema>;
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  settingsRevision: SETTINGS_REVISION,
   themeMode: 'system',
   generation: DEFAULT_GENERATION_SETTINGS,
+  voice: DEFAULT_VOICE_SETTINGS,
   webResearchEnabled: false,
   autoResearch: true,
   downloadOnUnmeteredOnly: false,

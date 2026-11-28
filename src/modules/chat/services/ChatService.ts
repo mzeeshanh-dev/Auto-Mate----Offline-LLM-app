@@ -4,7 +4,7 @@ import { Store, type ReadableStore } from '../../../core/state/Store';
 import type { SettingsService } from '../../settings/SettingsService';
 import type { InferenceEngine, GenerationResult } from '../../models/runtime/types';
 import { buildContext } from '../../memory/context/ContextBuilder';
-import { computeBudget } from '../../memory/context/tokenBudget';
+import { computeBudget, estimateMessageTokens } from '../../memory/context/tokenBudget';
 import type { SourceRecord } from '../../search/types';
 import type {
   ConversationRepository,
@@ -19,7 +19,7 @@ import {
   type MessageNotice,
 } from '../types';
 import type { MemoryPort, MetricsPort, ModelPort, ResearchPort, SummaryPort } from './ports';
-import { GROUNDED_SYSTEM_PROMPT, LOCAL_SYSTEM_PROMPT } from './prompts';
+import { systemPromptFor } from './prompts';
 import { isInsideThinking, stripThinking } from './thinking';
 
 /** User-visible activity. These map to real pipeline stages, never decoration. */
@@ -75,6 +75,8 @@ export interface ChatServiceDeps {
 export interface SendOptions {
   /** User explicitly asked to research the web for this message. */
   readonly forceResearch?: boolean;
+  /** The message was spoken; the reply will be read aloud (short, no markdown). */
+  readonly voice?: boolean;
 }
 
 export class ChatService {
@@ -299,6 +301,7 @@ export class ChatService {
         grounding,
         notice,
         researchQuery,
+        options.voice === true,
       );
     } catch (e) {
       const error = toAppError(e, 'GENERATION_FAILED');
@@ -321,6 +324,7 @@ export class ChatService {
     initialGrounding: Grounding,
     initialNotice: MessageNotice | null,
     researchQuery: string | null,
+    voice: boolean,
   ): Promise<void> {
     const engine = this.deps.engine!;
     const model = this.deps.models.getActiveModel();
@@ -392,7 +396,15 @@ export class ChatService {
     const budget = computeBudget(contextTokens, settings.generation.maxNewTokens);
     const summary = await this.deps.summaries.latest(conversationId);
     const context = buildContext({
-      systemPrompt: evidence ? GROUNDED_SYSTEM_PROMPT : LOCAL_SYSTEM_PROMPT,
+      systemPrompt: systemPromptFor({
+        grounded: evidence !== null,
+        voice,
+        // Small windows (low-memory devices): the full prompt would crowd out history.
+        compact:
+          estimateMessageTokens(systemPromptFor({ grounded: false, voice })) >
+          budget.promptTokens * 0.35,
+      }),
+      maxHistoryMessages: model.historyLimit,
       history,
       userMessage: userText,
       promptBudgetTokens: budget.promptTokens,
@@ -485,6 +497,14 @@ export class ChatService {
       result.stats.generatedTokens,
     );
 
+    if (this.deps.models.recordGeneration) {
+      void this.deps.models
+        .recordGeneration(model.modelId, {
+          tokensPerSecond: result.stats.tokensPerSecond,
+          generatedTokens: result.stats.generatedTokens,
+        })
+        .catch(() => undefined);
+    }
     if (this.deps.metrics) {
       void this.deps.metrics.record(model.modelId, 'chat', result.stats).catch(() => undefined);
     }

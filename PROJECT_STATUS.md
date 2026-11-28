@@ -1,51 +1,60 @@
 # Project status
 
-_Last updated: 2026-11-27_
+_Last updated: 2026-11-29_
 
 ## Overall
 
-**Code complete for Stages 1–6. Automated verification is green. Device verification has not started** because no
-Android device was connected (`adb devices` returned no devices). Nothing in this file claims device behaviour that
-was not observed.
+- **Phase 1 (text chat, v1.0.0):** release APK built and installed by the owner on the Nubia V80 Pro. Owner
+  feedback: Qwen3 0.6B works. Problems reported:
+  - inference is slow;
+  - the model can get stuck repeating a refusal;
+  - the composer is hidden by the keyboard.
+- **Phase 2 (voice assistant, v1.1.0):** code complete on branch `feature/phase2-voice-assistant`. Automated checks
+  pass and the Kotlin code compiles. **Not yet installed or tested on a device.**
 
-| Check | Result |
+| Check (phase 2) | Result |
 |---|---|
 | TypeScript strict (app + tests) | ✅ 0 errors |
 | TypeScript strict (proxy) | ✅ 0 errors |
 | ESLint (max-warnings 0) | ✅ |
 | Prettier | ✅ |
-| Jest | ✅ 21 suites / 290 tests passed (unit, integration, component, security) |
-| Coverage (src) | 85 % lines, 75 % branches |
-| Android debug build (`assembleDebug`) | BUILD_STATUS_PLACEHOLDER |
-| Android release build | Not attempted (needs an upload keystore; see docs/deployment/release.md) |
-| Install on Nubia V80 Pro | ❌ Not done: device not connected |
-| E2E (Maestro) | ⏳ Flows written, not executed |
-| Real-device benchmarks | ❌ None. `docs/benchmarks/results.md` is intentionally empty |
-| Search proxy against the real Brave API | ❌ Not done: no API key provided |
+| Jest | ✅ 28 suites / 396 tests passed |
+| Coverage (src) | 85.5 % lines, 75.0 % branches |
+| Kotlin + codegen + release JS bundle (`:app:compileReleaseKotlin --offline`) | ✅ BUILD SUCCESSFUL (one existing deprecation warning) |
+| Full APK (`assembleRelease`) | Not run (the owner builds) |
+| Device QA for phase 2 (DEV-20 … DEV-35) | 📋 Pending |
+| Real-device benchmarks | ❌ None recorded |
 
-## Stages
+## Phase 2 scope
 
-| Stage | Scope | Status | Notes |
-|---|---|---|---|
-| 0 | Feasibility, compatibility matrix, plan | ✅ Done | `docs/stage-0/feasibility-report.md` |
-| 1 | Foundation: RN 0.88, TS strict, navigation, theme, DB + migrations, logging, test config, docs | ✅ Code + tests | Build status above |
-| 2 | Chat UI, conversations, persistence, markdown, streaming UI, error states | ✅ Code + tests | No mock engine in the app; tests use a test double |
-| 3 | Model catalog, compatibility, secure background download, verification, install, delete | ✅ JS code + tests; Kotlin written | Kotlin is validated by the Gradle build; runtime needs a device |
-| 4 | Real ExecuTorch inference, streaming, stop, context management, memory, summaries, lifecycle, benchmark | ✅ Code; ⏳ device | Inference cannot be tested without a device |
-| 5 | Web research (proxy + app), citations, offline behaviour, injection defences | ✅ Code + tests | Needs a deployed proxy and key for a live test |
-| 6 | Tests, security tests, docs, QA report | ✅ Automated parts | Device QA, benchmarks and release signing pending |
+| Item | Status |
+|---|---|
+| Default temperature 0.1 (one-time upgrade of stored defaults) | ✅ Code + tests |
+| Complete model removal with bytes freed; "Remove all models" | ✅ Code + tests (Kotlin compiled) |
+| Prompt redesign, Roman Urdu rule, repetition-loop breaker, per-model history cap | ✅ Code + tests |
+| Qwen3 1.7B / 4B with pinned hashes; computed fit and speed per device (ADR 0011) | ✅ Code + tests |
+| Whisper Base/Tiny + FSMN VAD (on device), native mic capture with NS/AGC/AEC | ✅ Code + tests (fakes); ⏳ device |
+| Roman Urdu: Whisper `hi` → romanisation; TTS via Hindi voice | ✅ Code + tests; ⏳ device |
+| Phone TTS, sentence streaming, barge-in, hands-free | ✅ Code + tests; ⏳ device |
+| Five tabs with a raised voice button; animations | ✅ Code + component tests; ⏳ visual check |
+| Keyboard overlap fix | ✅ Code; ⏳ device |
+| Tool calling / agent loop | Not started (deferred by the owner) |
 
-## Blockers needing the user
+## Build command (owner)
 
-1. **Connect the Nubia V80 Pro** with USB debugging on (Settings → About → tap Build number 7×; Developer options →
-   USB debugging), accept the RSA prompt, and confirm with `adb devices`.
-2. **Optional for web research:** a Brave Search API key and a host for `proxy/` with HTTPS.
-3. **For a distributable release:** an upload keystore (see `docs/deployment/release.md`).
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Java\jdk-21"
+$env:ANDROID_HOME = "C:\Android\Sdk"
+cd C:\dev\automate\android
+.\gradlew.bat assembleRelease -PreactNativeArchitectures=arm64-v8a
+adb install -r app\build\outputs\apk\release\app-release.apk
+```
 
-## Next steps once the device is connected
+Installing over v1.0.0 keeps conversations and installed models.
 
-1. `npm run android` → install, first launch, check the Models screen device facts against `adb shell cat /proc/meminfo`.
-2. Download Qwen3-0.6B (about 530 MB), verify, load, and chat offline (airplane mode).
-3. Run `tests/e2e/` flows and the manual cases DEV-01…DEV-18 (`docs/testing/test-cases.md`).
-4. Run the benchmark protocol and record the results.
-5. Recalibrate the compatibility tiers and default context from the measurements.
+## Next steps
+
+1. Build, install, and run DEV-20 … DEV-35 (`docs/testing/test-cases.md`).
+2. Chat once with 0.6B so the app measures real memory and speed, then check that the Models screen estimates are
+   sensible.
+3. Record benchmark numbers in `docs/benchmarks/results.md`.

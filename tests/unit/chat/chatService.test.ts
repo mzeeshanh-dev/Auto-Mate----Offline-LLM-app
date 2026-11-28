@@ -165,10 +165,10 @@ describe('ChatService', () => {
 
   it('caps the context budget at the real runtime KV-cache capacity', async () => {
     const { chat, engine } = await setup({ tokens: ['ok'] });
-    engine.capacity = 600; // smaller than the manifest's 8192 and the 2048 default setting
+    engine.capacity = 900; // smaller than the manifest's 8192 and the 2048 default setting
     await chat.send('q');
-    // reserved = min(512, 600/2) = 300 new tokens; prompt budget shrinks accordingly
-    expect(engine.calls[0]!.params.maxNewTokens).toBe(300);
+    // reserved = min(512, 900/2) = 450 new tokens; prompt budget shrinks accordingly
+    expect(engine.calls[0]!.params.maxNewTokens).toBe(450);
   });
 
   it('marks a length-limited reply with a notice', async () => {

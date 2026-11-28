@@ -20,6 +20,14 @@ import { ChatService } from '../modules/chat/services/ChatService';
 import { MemoryService } from '../modules/memory/MemoryService';
 import { SummaryService } from '../modules/memory/SummaryService';
 import { SqliteModelRepository } from '../modules/models/repositories/ModelRepository';
+import { SqliteCalibrationRepository } from '../modules/models/repositories/CalibrationRepository';
+import { VoiceService } from '../modules/voice/VoiceService';
+import type {
+  AudioCapturePort,
+  PermissionPort,
+  SpeechToTextPort,
+  TtsPort,
+} from '../modules/voice/ports';
 import { RuntimeLifecycle } from '../modules/models/runtime/RuntimeLifecycle';
 import type { InferenceEngine } from '../modules/models/runtime/types';
 import { ModelManager } from '../modules/models/services/ModelManager';
@@ -44,6 +52,14 @@ export interface AppServices {
   readonly sources: SourceRepository;
   readonly network: NetworkMonitor;
   readonly files: ModelFilePort;
+  readonly voice: VoiceService;
+}
+
+export interface VoicePlatform {
+  readonly audio: AudioCapturePort;
+  readonly stt: SpeechToTextPort;
+  readonly tts: TtsPort;
+  readonly permissions: PermissionPort;
 }
 
 export interface PlatformDeps {
@@ -52,6 +68,7 @@ export interface PlatformDeps {
   readonly engine: InferenceEngine;
   readonly network: NetworkMonitor;
   readonly searchClientFor: (proxyUrl: string) => SearchClient | null;
+  readonly voice: VoicePlatform;
 }
 
 export async function createAppServices(deps: PlatformDeps): Promise<AppServices> {
@@ -76,6 +93,11 @@ export async function createAppServices(deps: PlatformDeps): Promise<AppServices
     repository: new SqliteModelRepository(deps.db),
     settings,
     engine: deps.engine,
+    speech: {
+      loadedModelId: () => deps.voice.stt.loadedModelId(),
+      unload: () => deps.voice.stt.unload(),
+    },
+    calibration: new SqliteCalibrationRepository(deps.db),
   });
   await models.init();
 
@@ -104,6 +126,14 @@ export async function createAppServices(deps: PlatformDeps): Promise<AppServices
 
   const benchmark = new BenchmarkService(deps.engine, models, deps.files, metrics);
 
+  const voice = new VoiceService({
+    ...deps.voice,
+    chat,
+    settings,
+    speechModel: () => models.getSpeechModel(),
+    hasChatModel: () => models.getActiveModel() !== null,
+  });
+
   logger.info('app.services_ready', { schemaVersion, ms: Date.now() - startedAt });
   return {
     db: deps.db,
@@ -120,5 +150,6 @@ export async function createAppServices(deps: PlatformDeps): Promise<AppServices
     sources,
     network: deps.network,
     files: deps.files,
+    voice,
   };
 }

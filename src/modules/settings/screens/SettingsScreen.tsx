@@ -1,8 +1,17 @@
 import React, { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Brain, Trash2 } from 'lucide-react-native';
+import {
+  Activity,
+  BookOpen,
+  Brain,
+  ChevronRight,
+  Gauge,
+  Trash2,
+  type LucideIcon,
+} from 'lucide-react-native';
+import { useTheme } from '../../../app/theme/ThemeProvider';
 import {
   AppText,
   Button,
@@ -17,7 +26,50 @@ import { Screen } from '../../../shared/components/Screen';
 import { useServices, useStore } from '../../../app/providers/ServicesProvider';
 import type { RootStackParamList } from '../../../app/navigation/types';
 import { toAppError, userMessageFor } from '../../../core/errors/AppError';
-import { isHttpsBaseUrl, type GenerationSettings, type ThemeMode } from '../types';
+import {
+  isHttpsBaseUrl,
+  type GenerationSettings,
+  type ThemeMode,
+  type VoiceLanguage,
+  type VoiceSettings,
+} from '../types';
+
+function LinkRow({
+  icon: Icon,
+  label,
+  description,
+  onPress,
+  testID,
+}: {
+  icon: LucideIcon;
+  label: string;
+  description: string;
+  onPress: () => void;
+  testID?: string;
+}): React.JSX.Element {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      android_ripple={{ color: colors.glow }}
+      style={styles.link}
+    >
+      <View style={[styles.linkIcon, { backgroundColor: colors.accent }]}>
+        <Icon size={18} color={colors.accentText} />
+      </View>
+      <View style={styles.flex}>
+        <AppText variant="bodyStrong">{label}</AppText>
+        <AppText variant="caption" muted>
+          {description}
+        </AppText>
+      </View>
+      <ChevronRight size={18} color={colors.textMuted} />
+    </Pressable>
+  );
+}
 
 export function SettingsScreen(): React.JSX.Element {
   const { settings, conversations, chat, models } = useServices();
@@ -32,6 +84,8 @@ export function SettingsScreen(): React.JSX.Element {
       .update(patch)
       .catch((e: unknown) => Alert.alert('Settings', userMessageFor(toAppError(e))));
   const setGen = (patch: Partial<GenerationSettings>) => save({ generation: { ...g, ...patch } });
+  const voice = current.voice;
+  const setVoice = (patch: Partial<VoiceSettings>) => save({ voice: { ...voice, ...patch } });
 
   const proxyError =
     proxyDraft !== '' && !isHttpsBaseUrl(proxyDraft) ? 'Must be an https:// URL' : null;
@@ -80,6 +134,54 @@ export function SettingsScreen(): React.JSX.Element {
             { value: 'dark', label: 'Dark' },
           ]}
         />
+      </Card>
+
+      <SectionHeader title="Voice" />
+      <Card>
+        <Segmented<VoiceLanguage>
+          testID="settings-voice-language"
+          value={voice.language}
+          onChange={language => void setVoice({ language })}
+          options={[
+            { value: 'en', label: 'English' },
+            { value: 'roman-ur', label: 'Roman Urdu' },
+          ]}
+        />
+        <ToggleRow
+          label="Speak replies aloud"
+          description="Uses your phone's text-to-speech voice. Works offline when the voice data is installed."
+          value={voice.autoSpeak}
+          onValueChange={autoSpeak => void setVoice({ autoSpeak })}
+        />
+        <ToggleRow
+          label="Hands-free conversation"
+          description="Start listening again after each spoken reply."
+          value={voice.handsFree}
+          onValueChange={handsFree => void setVoice({ handsFree })}
+        />
+        <Stepper
+          label="Speaking speed"
+          value={voice.speechRate}
+          step={0.1}
+          min={0.5}
+          max={2}
+          format={x => `${x.toFixed(1)}×`}
+          onChange={speechRate => void setVoice({ speechRate })}
+        />
+        <Stepper
+          label="Pause that ends your turn"
+          value={voice.endOfSpeechSilenceSec}
+          step={0.2}
+          min={0.6}
+          max={3}
+          format={x => `${x.toFixed(1)} s`}
+          onChange={endOfSpeechSilenceSec => void setVoice({ endOfSpeechSilenceSec })}
+        />
+        <AppText variant="caption" muted>
+          Speech is recognised on this phone with Whisper; audio is never saved or uploaded. Roman
+          Urdu is heard through Whisper's Hindi model (the same spoken language) and written back in
+          English letters.
+        </AppText>
       </Card>
 
       <SectionHeader title="Generation" />
@@ -198,11 +300,37 @@ export function SettingsScreen(): React.JSX.Element {
           value={current.memoryEnabled}
           onValueChange={v => void save({ memoryEnabled: v })}
         />
-        <Button
-          kind="secondary"
-          label="Manage memories"
+      </Card>
+
+      <SectionHeader title="More" />
+      <Card>
+        <LinkRow
+          testID="link-memory"
           icon={Brain}
+          label="Memory"
+          description="Notes you asked Auto Mate to remember"
           onPress={() => navigation.navigate('Memory')}
+        />
+        <LinkRow
+          testID="link-sources"
+          icon={BookOpen}
+          label="Sources"
+          description="Web pages used for researched answers"
+          onPress={() => navigation.navigate('Sources')}
+        />
+        <LinkRow
+          testID="link-activity"
+          icon={Activity}
+          label="Activity"
+          description="Speed and memory of recent replies"
+          onPress={() => navigation.navigate('Activity')}
+        />
+        <LinkRow
+          testID="link-benchmark"
+          icon={Gauge}
+          label="Benchmark"
+          description="Measure this phone with the installed model"
+          onPress={() => navigation.navigate('Benchmark')}
         />
       </Card>
 
@@ -235,3 +363,15 @@ export function SettingsScreen(): React.JSX.Element {
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  linkIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

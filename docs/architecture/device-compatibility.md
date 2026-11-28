@@ -55,3 +55,29 @@ Results go to `docs/benchmarks/results.md` using the protocol in `docs/benchmark
 Expected classification under current rules: **mid tier, supported, recommended context 2048**
 (7.62 GiB < 10.5 GiB, API 36 ≥ 33, arm64). This is to be confirmed on the app's Models screen.
 The CPU confirms the Stage 0 finding: Cortex-A75, not A76.
+
+## Phase 2: computed fit per model (ADR 0011)
+
+The tiers above still drive the *recommended context* and the best-effort label. Whether a model is **offered** is
+now computed per model by `src/modules/models/compatibility/resourceModel.ts`:
+
+| Quantity | Formula | Inputs |
+|---|---|---|
+| Model footprint | (weights + KV cache + activations + 160 MiB runtime) × calibration | `.pte` size; KV = 2 × layers × KV heads × head dim × export length (2048) × 4 B; activations = export length × hidden × 4 B × 6 |
+| Calibration | max(0.9, measured PSS growth ÷ prediction), from the first reply after a load | `Debug.getPss()` before load and after the reply |
+| Capacity | total RAM − lowest measured OS footprint − `MemoryInfo.threshold` − 256 MiB | `totalMem`, `availMem`, own PSS, `threshold` |
+| Free now (load check) | `availMem` − `threshold` + footprint of the model being unloaded | live reading |
+| Speed | measured bandwidth (tok/s × weights) ÷ weights of the other model | a real reply; nothing is shown before one exists |
+
+Predictions for the catalog with fp32 KV cache (uncalibrated):
+
+| Model | Weights | KV cache | Activations | Total |
+|---|---|---|---|---|
+| Qwen3 0.6B | 494 MiB | 448 MiB | 48 MiB | ≈ 1.12 GiB |
+| Qwen3 1.7B | 1247 MiB | 448 MiB | 96 MiB | ≈ 1.90 GiB |
+| Qwen3 4B | 2561 MiB | 576 MiB | 120 MiB | ≈ 3.34 GiB |
+| Whisper Base + VAD | 256 MiB | — | — | ≈ 0.41 GiB |
+
+With the readings taken over adb on 2026-11-27 (7.62 GiB total, 3.17 GiB available; the app was not running, and a 256 MiB low-memory threshold is assumed because adb did not report it), capacity is about 2.7 GiB, so
+0.6B and 1.7B are offered and 4B is hidden. This is a prediction from formulas and one adb reading; the in-app
+measurement replaces it.

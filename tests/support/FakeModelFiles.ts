@@ -13,6 +13,8 @@ export const NUBIA_LIKE_DEVICE: DeviceInfo = {
   totalRamBytes: 7.6 * GiB,
   availRamBytes: 3 * GiB,
   lowMemory: false,
+  lowMemThresholdBytes: 0.25 * GiB,
+  appPssBytes: 0.2 * GiB,
   apiLevel: 34,
   release: '14',
   abis: ['arm64-v8a', 'armeabi-v7a', 'armeabi'],
@@ -38,13 +40,18 @@ export class FakeModelFiles implements ModelFilePort {
   paused: string[] = [];
   cancelled: string[] = [];
   memoryListener: ((level: number) => void) | null = null;
+  /** Bytes on disk per "modelId@version", returned by deleteModel. */
+  storedBytes: Record<string, number> = {};
+  /** Process PSS reported by getRuntimeMetrics (kB). */
+  pssKb = 1000;
+  orphanKeeps: Array<ReadonlyArray<{ modelId: string; version: string }>> = [];
 
   async getDeviceInfo() {
     return this.device;
   }
   async getRuntimeMetrics(): Promise<RuntimeMetrics> {
     return {
-      pssKb: 1000,
+      pssKb: this.pssKb,
       nativeHeapBytes: 1,
       availRamBytes: this.device.availRamBytes,
       lowMemory: false,
@@ -82,11 +89,27 @@ export class FakeModelFiles implements ModelFilePort {
     return this.hashes[`${modelId}@${version}/${fileName}`] ?? '';
   }
   async deleteModel(modelId: string, version: string) {
-    this.deleted.push(`${modelId}@${version}`);
-    this.markers[`${modelId}@${version}`] = null;
+    const key = `${modelId}@${version}`;
+    this.deleted.push(key);
+    this.markers[key] = null;
+    const freed = this.storedBytes[key] ?? 0;
+    delete this.storedBytes[key];
+    return freed;
   }
-  async cleanupOrphans() {
-    return 0;
+  async getModelStorageBytes() {
+    return Object.values(this.storedBytes).reduce((a, b) => a + b, 0);
+  }
+  async cleanupOrphans(keep: ReadonlyArray<{ modelId: string; version: string }>) {
+    this.orphanKeeps.push(keep);
+    let removed = 0;
+    for (const key of Object.keys(this.storedBytes)) {
+      if (!keep.some(k => `${k.modelId}@${k.version}` === key)) {
+        delete this.storedBytes[key];
+        this.markers[key] = null;
+        removed++;
+      }
+    }
+    return removed;
   }
   onMemoryPressure(listener: (level: number) => void) {
     this.memoryListener = listener;

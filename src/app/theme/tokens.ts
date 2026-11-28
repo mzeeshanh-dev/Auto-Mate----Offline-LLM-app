@@ -25,6 +25,14 @@ export interface ColorTokens {
   readonly info: string;
   readonly gradientStart: string;
   readonly gradientEnd: string;
+  /** Soft halo around the voice orb and the active tab. */
+  readonly glow: string;
+  /** Raised surfaces (tab bar, composer). */
+  readonly elevated: string;
+  /** Voice orb core colours (listening / thinking / speaking). */
+  readonly orbListen: string;
+  readonly orbThink: string;
+  readonly orbSpeak: string;
 }
 
 const palette = {
@@ -74,6 +82,11 @@ export const lightColors: ColorTokens = {
   info: palette.blue500,
   gradientStart: palette.mint100,
   gradientEnd: palette.offWhite,
+  glow: 'rgba(45, 154, 107, 0.22)',
+  elevated: palette.paper,
+  orbListen: palette.emerald500,
+  orbThink: palette.forest600,
+  orbSpeak: palette.emerald400,
 };
 
 export const darkColors: ColorTokens = {
@@ -99,6 +112,11 @@ export const darkColors: ColorTokens = {
   info: '#6EA3EC',
   gradientStart: '#12261D',
   gradientEnd: palette.charcoal950,
+  glow: 'rgba(64, 184, 131, 0.26)',
+  elevated: palette.charcoal900,
+  orbListen: palette.emerald400,
+  orbThink: palette.forest600,
+  orbSpeak: palette.mint200,
 };
 
 export const spacing = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;

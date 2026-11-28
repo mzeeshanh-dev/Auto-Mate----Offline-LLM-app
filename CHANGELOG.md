@@ -2,7 +2,45 @@
 
 All notable changes to this project. Format based on Keep a Changelog; versions follow SemVer.
 
-## [1.0.0] — Unreleased (code complete; device verification pending)
+## [1.1.0] — Unreleased (phase 2: voice assistant; code complete, device verification pending)
+
+### Added
+- **Voice assistant (offline, free):**
+  - Whisper Base/Tiny speech recognition with FSMN voice activity detection, through react-native-executorch.
+  - Native microphone capture with the platform noise suppression, gain control and echo cancellation.
+  - High-pass filter, adaptive end-of-speech detection, VAD trimming and a hallucination filter.
+  - Replies are spoken sentence by sentence through the phone's text-to-speech engine. Tap to interrupt,
+    hands-free mode, mute, speaking speed, and the end-of-turn pause are all adjustable.
+- **English and Roman Urdu:** Roman Urdu is recognised through Whisper's Hindi model and written back in English
+  letters. It is spoken with a Hindi voice, with English words kept in English.
+- **Larger models:** Qwen3 1.7B and Qwen3 4B, with pinned SHA-256 hashes.
+- **Device-aware catalog:** memory and speed are estimated from model facts plus measurements taken on this phone
+  (see ADR 0011). Models that cannot run are hidden, with the reason shown.
+- **Voice tab** as a raised centre button. The five tabs are Chat, History, Voice, Models and Settings; Sources,
+  Activity, Memory and Benchmark are under Settings → More.
+- **Animations:**
+  - animated tab bar and voice orb that reacts to the real microphone level;
+  - message entry animations and a typing indicator;
+  - composer whose mic button turns into send as you type;
+  - staggered model cards;
+  - suggestion chips in an empty chat.
+- **Storage:** deleting a model reports the space freed and removes partial and staging files and empty folders.
+  "Remove all models" also sweeps leftovers, and the screen shows how much storage models use.
+
+### Changed
+- Default temperature is now 0.1 and repetition penalty 1.15. Old defaults stored by 1.0.0 are upgraded once;
+  values the user changed are kept.
+- The system prompt was rewritten for small models: general purpose, positive instructions, and an explicit Roman
+  Urdu rule. A compact variant is used for small context windows.
+- The context builder drops repetition loops (for example a refusal repeated every turn) and limits history per
+  model.
+
+### Fixed
+- The composer was hidden behind the keyboard on Android 15+ (edge-to-edge). It now moves up by exactly the
+  overlap.
+- Deleting a model did not remove its staging folder or the empty parent folder.
+
+## [1.0.0] — 2026-11-27 (phase 1; release APK built and installed by the owner)
 
 ### Added
 - **Foundation (Stage 1):**

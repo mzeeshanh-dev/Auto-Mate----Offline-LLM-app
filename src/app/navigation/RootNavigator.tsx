@@ -7,17 +7,12 @@ import {
 } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import {
-  Activity,
-  BookOpen,
-  Box,
-  MessageSquare,
-  Settings as SettingsIcon,
-} from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import type { RootStackParamList, TabParamList } from './types';
+import { AnimatedTabBar } from './AnimatedTabBar';
 import { ChatScreen } from '../../modules/chat/screens/ChatScreen';
 import { HistoryScreen } from '../../modules/chat/screens/HistoryScreen';
+import { VoiceScreen } from '../../modules/voice/screens/VoiceScreen';
 import { ModelsScreen } from '../../modules/models/screens/ModelsScreen';
 import { SourcesScreen } from '../../modules/search/screens/SourcesScreen';
 import { ActivityScreen } from '../../modules/activity/screens/ActivityScreen';
@@ -32,43 +27,19 @@ function Tabs(): React.JSX.Element {
   const { colors } = useTheme();
   return (
     <Tab.Navigator
+      tabBar={props => <AnimatedTabBar {...props} />}
       screenOptions={{
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
         headerStyle: { backgroundColor: colors.background },
         headerTintColor: colors.text,
         headerShadowVisible: false,
+        animation: 'shift',
       }}
     >
-      <Tab.Screen
-        name="Chat"
-        component={ChatScreen}
-        options={{ tabBarIcon: ({ color, size }) => <MessageSquare color={color} size={size} /> }}
-      />
-      <Tab.Screen
-        name="Models"
-        component={ModelsScreen}
-        options={{ tabBarIcon: ({ color, size }) => <Box color={color} size={size} /> }}
-      />
-      <Tab.Screen
-        name="Sources"
-        component={SourcesScreen}
-        options={{
-          title: 'Sources',
-          tabBarIcon: ({ color, size }) => <BookOpen color={color} size={size} />,
-        }}
-      />
-      <Tab.Screen
-        name="Activity"
-        component={ActivityScreen}
-        options={{ tabBarIcon: ({ color, size }) => <Activity color={color} size={size} /> }}
-      />
-      <Tab.Screen
-        name="Settings"
-        component={SettingsScreen}
-        options={{ tabBarIcon: ({ color, size }) => <SettingsIcon color={color} size={size} /> }}
-      />
+      <Tab.Screen name="Chat" component={ChatScreen} />
+      <Tab.Screen name="History" component={HistoryScreen} options={{ title: 'Conversations' }} />
+      <Tab.Screen name="Voice" component={VoiceScreen} options={{ headerShown: false }} />
+      <Tab.Screen name="Models" component={ModelsScreen} />
+      <Tab.Screen name="Settings" component={SettingsScreen} />
     </Tab.Navigator>
   );
 }
@@ -97,15 +68,13 @@ export function RootNavigator(): React.JSX.Element {
           headerStyle: { backgroundColor: theme.colors.background },
           headerTintColor: theme.colors.text,
           headerShadowVisible: false,
+          animation: 'slide_from_right',
         }}
       >
         <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
-        <Stack.Screen
-          name="History"
-          component={HistoryScreen}
-          options={{ title: 'Conversations' }}
-        />
         <Stack.Screen name="Memory" component={MemoryScreen} options={{ title: 'Memory' }} />
+        <Stack.Screen name="Sources" component={SourcesScreen} options={{ title: 'Sources' }} />
+        <Stack.Screen name="Activity" component={ActivityScreen} options={{ title: 'Activity' }} />
         <Stack.Screen
           name="Benchmark"
           component={BenchmarkScreen}

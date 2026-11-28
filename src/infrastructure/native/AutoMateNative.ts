@@ -8,6 +8,10 @@ export const DeviceInfoSchema = z.object({
   totalRamBytes: z.number(),
   availRamBytes: z.number(),
   lowMemory: z.boolean(),
+  /** ActivityManager.MemoryInfo.threshold (0 when an older native layer does not report it). */
+  lowMemThresholdBytes: z.number().default(0),
+  /** This process's PSS when the reading was taken (0 when not reported). */
+  appPssBytes: z.number().default(0),
   apiLevel: z.number().int(),
   release: z.string(),
   abis: z.array(z.string()),
@@ -87,7 +91,9 @@ export interface ModelFilePort {
   getDownloadStatus(key: string): Promise<DownloadStatus>;
   readInstallMarker(modelId: string, version: string): Promise<InstallMarker | null>;
   sha256File(modelId: string, version: string, fileName: string): Promise<string>;
-  deleteModel(modelId: string, version: string): Promise<void>;
+  /** Resolves with the number of bytes freed on disk. */
+  deleteModel(modelId: string, version: string): Promise<number>;
+  getModelStorageBytes(): Promise<number>;
   cleanupOrphans(keep: ReadonlyArray<{ modelId: string; version: string }>): Promise<number>;
   onMemoryPressure(listener: (level: number) => void): () => void;
 }
@@ -152,7 +158,10 @@ export const nativeModelFiles: ModelFilePort = {
     return requireNative().sha256File(modelId, version, fileName);
   },
   async deleteModel(modelId, version) {
-    await requireNative().deleteModel(modelId, version);
+    return requireNative().deleteModel(modelId, version);
+  },
+  async getModelStorageBytes() {
+    return requireNative().getModelStorageBytes();
   },
   async cleanupOrphans(keep) {
     return requireNative().cleanupOrphans(JSON.stringify(keep));

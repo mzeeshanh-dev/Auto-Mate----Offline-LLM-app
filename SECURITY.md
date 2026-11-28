@@ -117,3 +117,18 @@ and the known limitations. Report vulnerabilities privately to the maintainers. 
    file on the next attempt or launch.
 6. **The linkify-it advisory** remains in `npm audit` because no fixed version exists upstream. It is mitigated
    because linkify is disabled.
+
+## Voice (phase 2)
+
+- **Microphone:** `RECORD_AUDIO` is requested only when the user taps the voice button. Audio is captured in memory
+  (16 kHz PCM), processed on the device and dropped after recognition. It is never written to disk, logged or sent
+  over the network.
+- **Recognition:** Whisper and the VAD run through ExecuTorch on the device. They use the same verified-download
+  path as the chat models (HTTPS allowlist, pinned revision, SHA-256).
+- **Speech output:** the phone's TextToSpeech engine. Offline voices are preferred. If only a network voice exists
+  for a language, the engine's own provider may process the reply text; this is the platform engine's behaviour,
+  not an app upload. The `TTS_SERVICE` `<queries>` entry only lets the app find that engine.
+- **Logs:** voice logging records events and codes only (for example `voice.transcript_rejected` with a reason).
+  Transcripts and replies are never logged.
+- **Untrusted transcripts:** a transcript is treated exactly like typed user text. Whisper hallucinations
+  (caption boilerplate, loops) are filtered out before anything is sent to the model.

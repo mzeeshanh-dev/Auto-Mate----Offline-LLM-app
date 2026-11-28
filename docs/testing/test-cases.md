@@ -4,11 +4,11 @@ Status legend:
 
 | Status | Meaning |
 |---|---|
-| ✅ Automated – passed | Executed by Jest on 2026-11-27. Raw results: `docs/testing/jest-results.json` |
+| ✅ Automated – passed | Executed by Jest (last run 2026-11-29). Raw results: `docs/testing/jest-results.json` |
 | ⏳ Written – not executed | E2E flow exists in `tests/e2e/`; needs a device |
 | 📋 Manual – pending | Manual device QA step; needs a device or external service |
 
-Automated totals at the last run: **21 suites, 290 tests, all passing**. Each row below maps to one or more Jest tests;
+Automated totals at the last run (2026-11-29): **28 suites, 396 tests, all passing**. Each row below maps to one or more Jest tests;
 the file is listed per section.
 
 ---
@@ -260,3 +260,127 @@ the file is listed per section.
 | DEV-16 | Benchmark | Protocol in `docs/benchmarks/protocol.md` | Real numbers recorded in `results.md` | 📋 |
 | DEV-17 | Release build install | `assembleRelease`, signed install | Launches; no Metro dependency | 📋 |
 | DEV-18 | API 26–32 device | Install and chat | Best-effort label; works or fails gracefully | 📋 |
+
+---
+
+# Phase 2 (voice assistant, model catalog, prompting, UI) — 2026-11-29
+
+## 10. Prompting and context (`tests/unit/chat/phase2Prompting.test.ts`)
+
+| ID | Case | Edge cases covered | Status |
+|---|---|---|---|
+| PR-01 | System prompt is general purpose and never limits itself to a topic | no "vehicle/bike/car" wording; explicit "never claim you can only help with one subject" | ✅ |
+| PR-02 | Roman Urdu rule present in full, compact and grounded prompts | Latin letters required, Urdu/Hindi script excluded | ✅ |
+| PR-03 | Voice addendum only in voice mode; grounded rules win over compact | grounded + compact → grounded | ✅ |
+| PR-04 | Compact prompt chosen when the full prompt would use > 35 % of the prompt budget | 900-token KV cache (`chatService.test.ts`) | ✅ |
+| LOOP-01 | Similarity: near-identical refusals ≥ 0.8, unrelated < 0.2 | punctuation/case differences | ✅ |
+| LOOP-02 | Every copy of a repeated reply is found | non-repeated replies kept | ✅ |
+| LOOP-03 | Loop replies **and** the user turns before them are removed from the prompt | later good turns kept; count reported | ✅ |
+| LOOP-04 | A single (non-repeated) reply is kept | — | ✅ |
+| LOOP-05 | History cap per model; window never starts with an orphan assistant reply | cap smaller than history | ✅ |
+| SET-10 | Default temperature 0.1 | — | ✅ |
+| SET-11 | One-time upgrade of phase-1 defaults (0.7 → 0.1, 1.1 → 1.15) | user-chosen values kept; already-upgraded settings untouched | ✅ |
+| SET-12 | Phase-1 settings row loads with upgrade + voice defaults | missing `voice` and `settingsRevision` keys | ✅ |
+
+## 11. Model catalog and resource model (`tests/unit/models/resourceModel.test.ts`, `modelManagerPhase2.test.ts`)
+
+| ID | Case | Edge cases covered | Status |
+|---|---|---|---|
+| RES-01 | Static KV cache from export shape (0.6B = 448 MiB, 4B = 576 MiB) | — | ✅ |
+| RES-02 | Footprint = weights + KV + activations + runtime; grows with model size | speech models: no KV term | ✅ |
+| RES-03 | Capacity = total − measured OS footprint − low-memory threshold − margin | — | ✅ |
+| RES-04 | Lowest OS footprint is remembered across readings | a busy reading does not lower capacity | ✅ |
+| RES-05 | Unusable readings ignored | availMem 0 | ✅ |
+| RES-06 | "Free now" includes memory of the model that will be unloaded | — | ✅ |
+| RES-07 | Nubia-like phone: 0.6B and 1.7B offered, 4B hidden (too large) | — | ✅ |
+| RES-08 | 12 GB phone fits 4B; "4 GB" phone fits only 0.6B; "3 GB" phone with 1.4 GiB free fits none | — | ✅ |
+| RES-09 | Calibration = worst measured/predicted ratio, floor 0.9 | optimistic measurement clamped | ✅ |
+| RES-10 | Speed of other models from measured bandwidth | own measurement preferred | ✅ |
+| RES-11 | No speed shown before any measurement (no guessing) | — | ✅ |
+| RES-12 | "slow" (< 4 tok/s) shown with a warning; "too slow" (< 1.5 tok/s) hidden | — | ✅ |
+| CAT-01 | Catalog: 3 chat + 2 voice models, every hash 64-hex, every URL pinned on Hugging Face | — | ✅ |
+| CAT-02 | LLM entry without architecture rejected; STT entry without VAD rejected | — | ✅ |
+| MM-20 | Listing hides models that do not fit | 4B on the test phone | ✅ |
+| MM-21 | Voice model installs separately; cannot be selected as the chat model | — | ✅ |
+| MM-22 | Best-ranked voice model preferred | both installed | ✅ |
+| MM-23 | Delete unloads first, removes everything, reports bytes freed, clears the active model | — | ✅ |
+| MM-24 | Deleting the voice model unloads it from the speech runtime | chat model unaffected | ✅ |
+| MM-25 | Delete refused while generating | — | ✅ |
+| MM-26 | Remove all: every model + leftovers from older versions; state and settings reset | orphan folder | ✅ |
+| MM-27 | Pre-load check explains the shortfall with numbers | 0.8 GB free | ✅ |
+| MM-28 | First reply after a load measures the real footprint; calibration persisted; other models get speed estimates | — | ✅ |
+| MM-29 | Replies under 16 tokens ignored for calibration | — | ✅ |
+
+## 12. Voice pipeline (`tests/unit/voice/*`)
+
+| ID | Case | Edge cases covered | Status |
+|---|---|---|---|
+| VT-01 | Devanagari → Roman Urdu for common sentences | punctuation, danda, digits | ✅ |
+| VT-02 | Schwa deletion for words outside the lexicon (kamra, chalna, sunna, samajhna) | right-to-left rule | ✅ |
+| VT-03 | Nukta consonants as two code points (z, q, f, r) | NFC decomposition | ✅ |
+| VT-04 | Urdu script → Roman Urdu | Arabic question mark, harakat | ✅ |
+| VT-05 | Roman Urdu → Devanagari for a Hindi voice | English words and capitalised names stay Latin | ✅ |
+| VT-06 | Speakable text drops markdown, code, links, citations, emoji | headings, lists, tables | ✅ |
+| VT-07 | Sentence chunker releases complete sentences while streaming; flush returns the rest | very short fragments merged | ✅ |
+| VT-08 | Hallucination filter rejects empty input, non-speech tags, caption boilerplate | "Thank you for watching", "[Music]", "you", "धन्यवाद" | ✅ |
+| VT-09 | Real speech kept, annotations stripped | "Thank you, can you set an alarm?" kept | ✅ |
+| VT-10 | Decoding loops collapsed, natural doubles kept | "very very good" | ✅ |
+| AU-01 | Base64 decoder matches Buffer for 0…1600 bytes; invalid input rejected | padding lengths | ✅ |
+| AU-02 | PCM16 little-endian → float | −32768, 32767 | ✅ |
+| AU-03 | High-pass removes DC, keeps 1 kHz; state continuous across chunks | split vs whole buffer identical | ✅ |
+| AU-04 | Normalisation with capped gain; loud audio untouched | — | ✅ |
+| AU-05 | VAD segments kept, the rest dropped | — | ✅ |
+| EP-01 | End of turn after the configured silence | — | ✅ |
+| EP-02 | Constant loud background is learned as noise (no false speech) | street noise RMS 0.05 | ✅ |
+| EP-03 | Speech detected over background noise | — | ✅ |
+| EP-04 | Speech during calibration does not inflate the noise floor | — | ✅ |
+| EP-05 | No-speech timeout; maximum turn length | — | ✅ |
+| EP-06 | Pauses between words do not end the turn | 800 ms pause | ✅ |
+| VS-01 | Full turn: listen → endpoint → VAD trim → transcribe → chat (voice prompt) → sentence-by-sentence speech | first utterance flushes the TTS queue | ✅ |
+| VS-02 | Roman Urdu: Whisper "hi", romanised transcript, Hindi voice with Devanagari | — | ✅ |
+| VS-03 | Nobody speaks → hint, no error, nothing sent | — | ✅ |
+| VS-04 | Hallucinated transcript → "not understood" hint, nothing sent | — | ✅ |
+| VS-05 | No VAD speech segments → treated as silence, Whisper not run | — | ✅ |
+| VS-06 | Tap while listening ends the utterance | — | ✅ |
+| VS-07 | Missing voice model / missing chat model → clear error before opening the mic | — | ✅ |
+| VS-08 | Microphone permission denied → error, mic never opened | — | ✅ |
+| VS-09 | Microphone busy → MIC_UNAVAILABLE | — | ✅ |
+| VS-10 | Transcription failure → error, mic released | — | ✅ |
+| VS-11 | Barge-in: tap while speaking stops TTS and listens | — | ✅ |
+| VS-12 | Hands-free: listens again after the spoken reply; cancel stops | — | ✅ |
+| VS-13 | Muted: text reply only | — | ✅ |
+| VS-14 | Voice selection: Hindi voice when available, else en-IN reading Roman text | missing voice data | ✅ |
+
+## 13. Phase 2 UI (`tests/component/voiceUi.test.tsx`, `screens.test.tsx`)
+
+| ID | Case | Status |
+|---|---|---|
+| UI-20 | Voice screen asks for a chat model, then a voice model; button opens Models | ✅ |
+| UI-21 | Voice screen ready: orb, status, model name; tap starts listening; noise suppression shown; Stop | ✅ |
+| UI-22 | Language switch, hands-free and speak toggles persist to settings | ✅ |
+| UI-23 | Denied microphone shows a readable error | ✅ |
+| UI-24 | Composer: mic opens voice mode while empty; Send after typing | ✅ |
+| UI-25 | Tab bar: five tabs, Voice in the centre, navigation on press, none for the focused tab | ✅ |
+| UI-26 | Settings → More links to Memory, Sources, Activity, Benchmark; Voice section present | ✅ |
+| UI-27 | Models screen: per-card resource estimate, voice section, hidden models with reasons | ✅ |
+
+## 14. Phase 2 manual device QA (Nubia V80 Pro)
+
+| ID | Case | Steps | Expected | Status |
+|---|---|---|---|---|
+| DEV-20 | Keyboard | Chat tab, tap the input | Composer sits directly above the keyboard and animates up and down | 📋 |
+| DEV-21 | Voice model download | Models → Whisper Base → Download | Verified install (≈ 270 MB) | 📋 |
+| DEV-22 | Mic permission | First tap on the orb | Android prompt; deny → readable error; allow → listening | 📋 |
+| DEV-23 | English voice turn, quiet room | Ask "What is the capital of France?" | Correct transcript; reply spoken while it is generated | 📋 |
+| DEV-24 | Roman Urdu voice turn | Switch to Roman Urdu, ask "aaj mausam kaisa hai" | Roman transcript; Roman reply; Hindi voice (if installed) | 📋 |
+| DEV-25 | Background noise | Fan/TV/street noise at normal volume | Turn ends after speech; noise alone → "didn't hear anything" | 📋 |
+| DEV-26 | Silence | Tap and say nothing for 8 s | Hint, no message sent | 📋 |
+| DEV-27 | Barge-in and hands-free | Interrupt speech; enable hands-free | Speech stops and listening starts; next turn starts automatically | 📋 |
+| DEV-28 | TTS voice data missing | Remove Hindi voice data in Android TTS settings | Falls back to en-IN; no crash | 📋 |
+| DEV-29 | Offline voice | Airplane mode with models and voice data installed | The whole voice turn works | 📋 |
+| DEV-30 | Model delete frees storage | Delete a model; compare Android Settings → Apps → Storage | Freed space reported and visible in Android | 📋 |
+| DEV-31 | Catalog fit | Models screen; open the hidden list; re-check after closing apps | 0.6B and 1.7B listed; 4B hidden with a reason (expected on 7.6 GB) | 📋 |
+| DEV-32 | Calibration | Chat once with 0.6B, reopen Models | "calibrated" note and a measured speed appear; 1.7B gets an estimate | 📋 |
+| DEV-33 | Refusal-loop regression | Repeat the phase-1 irrelevant-question loop, then ask a normal question | Normal answer; no "I can only guide you about …" | 📋 |
+| DEV-34 | Animations | Tabs, orb, messages, composer, model cards | Smooth; no layout jumps | 📋 |
+| DEV-35 | Settings upgrade from 1.0.0 | Install 1.1.0 over 1.0.0 | Temperature shows 0.1 unless it had been changed | 📋 |

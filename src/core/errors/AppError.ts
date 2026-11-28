@@ -31,6 +31,12 @@ export type AppErrorCode =
   | 'SEARCH_DISABLED'
   | 'SEARCH_FAILED'
   | 'SEARCH_NOT_CONFIGURED'
+  // Voice
+  | 'MIC_PERMISSION_DENIED'
+  | 'MIC_UNAVAILABLE'
+  | 'VOICE_MODEL_MISSING'
+  | 'TRANSCRIPTION_FAILED'
+  | 'TTS_UNAVAILABLE'
   // Generic
   | 'INVALID_STATE_TRANSITION'
   | 'UNKNOWN';
@@ -83,7 +89,19 @@ export function userMessageFor(error: AppError): string {
     case 'RUNTIME_BUSY':
       return 'The model is busy. Wait for the current response to finish or stop it.';
     case 'INSUFFICIENT_MEMORY':
-      return 'Not enough free memory to load the model. Close other apps and try again.';
+      return error.message.includes('needs about')
+        ? error.message
+        : 'Not enough free memory to load the model. Close other apps and try again.';
+    case 'MIC_PERMISSION_DENIED':
+      return 'Microphone access is off. Allow it in Android settings to talk to Auto Mate.';
+    case 'MIC_UNAVAILABLE':
+      return 'The microphone is in use by another app or unavailable.';
+    case 'VOICE_MODEL_MISSING':
+      return 'Download a voice model from the Models tab to use voice.';
+    case 'TRANSCRIPTION_FAILED':
+      return "Sorry, I couldn't understand that. Please try again.";
+    case 'TTS_UNAVAILABLE':
+      return 'Text-to-speech is not available. Replies are shown as text.';
     case 'SEARCH_DISABLED':
       return 'Web research is turned off. You can enable it in Settings.';
     case 'SEARCH_NOT_CONFIGURED':

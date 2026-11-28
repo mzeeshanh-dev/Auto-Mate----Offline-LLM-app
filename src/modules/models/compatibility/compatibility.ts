@@ -138,22 +138,3 @@ export function assessCompatibility(
     requiredStorageBytes: required,
   };
 }
-
-/** Runtime pre-load check: refuses to load when available memory is clearly too low. */
-export function canLoadNow(
-  entry: ModelEntry,
-  caps: DeviceCapabilities,
-): { ok: boolean; reason?: string } {
-  const modelBytes = entry.files.find(f => f.role === 'model')?.sizeBytes ?? 0;
-  // The model weights are mmapped/loaded plus KV cache and activations; require ~1.3x free.
-  const needed = modelBytes * 1.3;
-  if (caps.availRamBytes > 0 && caps.availRamBytes < needed) {
-    return {
-      ok: false,
-      reason: `Only ${fmtGiB(caps.availRamBytes)} of memory is free; about ${fmtGiB(
-        needed,
-      )} is needed to load the model.`,
-    };
-  }
-  return { ok: true };
-}

@@ -6,16 +6,25 @@ Chat works fully offline once a model is installed. Optional web research retrie
 real sources through a small search proxy. The answer is still generated on the
 phone, and the sources are cited.
 
-> **Status:** code complete through Stage 6. Device verification is pending.
+> **Status:** phase 1 (text chat) was built and used on a Nubia V80 Pro. Phase 2 (voice assistant, larger models)
+> is code complete with automated tests green; device verification is pending.
 > See [PROJECT_STATUS.md](PROJECT_STATUS.md) for what is verified and what is not.
 
 ## Features
 
-- Model catalog with a compatibility check (physical RAM, ABI, Android API, storage) before download.
+- **Voice assistant, offline and free:** Whisper speech recognition on the phone, with noise suppression, voice
+  activity detection and a hallucination filter. Replies are spoken sentence by sentence by the phone's
+  text-to-speech engine, with barge-in and a hands-free mode. Supports English and **Roman Urdu**.
+- Five-tab layout with a raised centre voice button, an animated voice orb that follows the real microphone level,
+  and animated chat.
+- Model catalog of Qwen3 0.6B / 1.7B / 4B plus Whisper Base / Tiny. Each model's memory and speed are computed from
+  model facts and measurements on this phone; models that cannot run are hidden, with the reason shown.
+- Complete model removal (installed, partial and staging files) that reports the storage freed.
 - Background download (WorkManager foreground job) with pause, resume (HTTP Range), cancel and retry.
   Downloads are HTTPS-only and checked with SHA-256 against a pinned manifest; installs are atomic.
-- On-device inference with Qwen3-0.6B (8da4w, XNNPACK CPU), streaming tokens, stop, regenerate,
-  and KV-cache prefix reuse between turns.
+- On-device inference (8da4w, XNNPACK CPU), streaming tokens, stop, regenerate, and KV-cache prefix reuse between
+  turns. The system prompt is tuned for small models: general purpose, with a Roman Urdu rule and a
+  repetition-loop breaker.
 - Multiple persistent conversations, history search, rename and delete, and recovery after a crash.
 - Context management: a token budget, whole-message trimming, and local summaries of older turns.
 - Explicit, user-controlled memory, which can be inspected and deleted.
