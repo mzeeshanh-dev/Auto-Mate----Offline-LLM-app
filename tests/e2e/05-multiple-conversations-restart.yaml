@@ -1,0 +1,34 @@
+# E2E-08/09: multiple independent conversations survive an app restart.
+appId: com.automate.app
+---
+- launchApp
+- tapOn:
+    id: "new-conversation"
+- tapOn:
+    id: "composer-input"
+- inputText: "Conversation Alpha: my favourite colour is green."
+- tapOn:
+    id: "send-button"
+- extendedWaitUntil:
+    visible:
+      id: "badge-local"
+    timeout: 300000
+- tapOn:
+    id: "new-conversation"
+- tapOn:
+    id: "composer-input"
+- inputText: "Conversation Beta: hello"
+- tapOn:
+    id: "send-button"
+- extendedWaitUntil:
+    visible:
+      id: "badge-local"
+    timeout: 300000
+- stopApp
+- launchApp
+- tapOn: "Conversation history"
+- assertVisible: "Conversation Alpha: my favourite.*"
+- assertVisible: "Conversation Beta: hello"
+- tapOn: "Conversation Alpha: my favourite.*"
+- assertVisible: "Conversation Alpha: my favourite colour is green."
+- assertNotVisible: "Conversation Beta: hello"

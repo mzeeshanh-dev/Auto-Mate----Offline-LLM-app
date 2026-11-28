@@ -1,0 +1,20 @@
+# E2E-07: offline chat with the installed model (precondition: model installed).
+appId: com.automate.app
+---
+- launchApp
+- setAirplaneMode: enabled
+- tapOn:
+    id: "new-conversation"
+- tapOn:
+    id: "composer-input"
+- inputText: "Write one sentence about the ocean."
+- tapOn:
+    id: "send-button"
+- assertVisible:
+    id: "activity-indicator"
+- extendedWaitUntil:
+    visible:
+      id: "badge-local"
+    timeout: 300000
+- assertVisible: "Local model · unverified"
+- setAirplaneMode: disabled

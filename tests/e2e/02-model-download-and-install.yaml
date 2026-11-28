@@ -1,0 +1,20 @@
+# E2E-04/06: model download, SHA-256 verification and installation (real network, ~530 MB).
+# Run on Wi-Fi. Timeout is generous for slow connections.
+appId: com.automate.app
+---
+- launchApp
+- tapOn: "Models"
+- tapOn:
+    id: "download-button"
+- tapOn: "Download"          # confirmation dialog
+- runFlow:
+    when:
+      visible: "Allow"       # Android 13+ notification permission (optional)
+    commands:
+      - tapOn: "Allow"
+- assertVisible:
+    id: "download-progress"
+- extendedWaitUntil:
+    visible: "Installed"
+    timeout: 3600000
+- assertVisible: "Active"

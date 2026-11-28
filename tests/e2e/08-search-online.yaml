@@ -1,0 +1,22 @@
+# E2E-15: search with internet -> web-grounded answer with sources.
+# Precondition: model installed; Settings > Web research enabled; proxy URL configured and reachable.
+appId: com.automate.app
+---
+- launchApp
+- tapOn:
+    id: "composer-input"
+- inputText: "Search the web for the current Android version"
+- tapOn:
+    id: "send-button"
+- extendedWaitUntil:
+    visible: "Searching the web…"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "source-list"
+    timeout: 300000
+- assertVisible:
+    id: "badge-web"
+- tapOn: "Sources"
+- assertVisible:
+    id: "sources-screen"

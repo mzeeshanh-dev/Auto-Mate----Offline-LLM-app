@@ -1,0 +1,14 @@
+{
+  "name": "automate-search-proxy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal search/retrieval proxy for Auto Mate. Holds the search API key. No LLM inference.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node src/server.ts"
+  },
+  "dependencies": {}
+}

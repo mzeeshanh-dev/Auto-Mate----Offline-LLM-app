@@ -1,0 +1,17 @@
+# E2E-14: search request without internet -> honest "not verified" notice, no crash.
+# Precondition: model installed, web research enabled with a proxy URL.
+appId: com.automate.app
+---
+- launchApp
+- setAirplaneMode: enabled
+- tapOn:
+    id: "composer-input"
+- inputText: "What is the latest news today?"
+- tapOn:
+    id: "send-button"
+- extendedWaitUntil:
+    visible:
+      id: "message-notice"
+    timeout: 300000
+- assertVisible: ".*offline.*"
+- setAirplaneMode: disabled

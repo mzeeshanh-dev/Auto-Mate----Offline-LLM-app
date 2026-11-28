@@ -1,0 +1,282 @@
+package com.automate.app.nativemodules
+
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Debug
+import android.os.PowerManager
+import android.os.StatFs
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.modules.core.DeviceEventManagerModule
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+class AutoMateNativeModule(private val ctx: ReactApplicationContext) : NativeAutoMateSpec(ctx) {
+
+  companion object {
+    const val NAME = "AutoMateNative"
+    const val MEMORY_EVENT = "AutoMateMemoryPressure"
+  }
+
+  private val io = Executors.newSingleThreadExecutor()
+
+  private val memoryCallbacks = object : ComponentCallbacks2 {
+    override fun onTrimMemory(level: Int) {
+      // Only react to levels where the system is actually short of memory.
+      if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) emitMemoryPressure(level)
+    }
+    override fun onConfigurationChanged(newConfig: Configuration) {}
+    @Deprecated("Deprecated in Java")
+    override fun onLowMemory() = emitMemoryPressure(80)
+  }
+
+  init {
+    ctx.applicationContext.registerComponentCallbacks(memoryCallbacks)
+  }
+
+  override fun getName() = NAME
+
+  override fun invalidate() {
+    ctx.applicationContext.unregisterComponentCallbacks(memoryCallbacks)
+    io.shutdown()
+    super.invalidate()
+  }
+
+  private fun emitMemoryPressure(level: Int) {
+    if (!ctx.hasActiveReactInstance()) return
+    val params = Arguments.createMap().apply { putInt("level", level) }
+    ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(MEMORY_EVENT, params)
+  }
+
+  private fun runAsync(promise: Promise, block: () -> Any?) {
+    io.execute {
+      try {
+        val result = block()
+        promise.resolve(if (result is Unit) null else result)
+      } catch (e: SecurityException) {
+        promise.reject("UNSAFE_PATH", e.message, e)
+      } catch (e: IllegalArgumentException) {
+        promise.reject("INVALID_ARGUMENT", e.message, e)
+      } catch (e: Exception) {
+        promise.reject("NATIVE_ERROR", e.message, e)
+      }
+    }
+  }
+
+  // ---- Device information -------------------------------------------------
+
+  private fun memoryInfo(): ActivityManager.MemoryInfo {
+    val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    return ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+  }
+
+  private fun isEmulator(): Boolean {
+    val fp = Build.FINGERPRINT.lowercase()
+    val hw = Build.HARDWARE.lowercase()
+    return fp.contains("generic") || fp.contains("emulator") || hw.contains("goldfish") || hw.contains("ranchu") ||
+      Build.MODEL.contains("sdk_gphone", ignoreCase = true)
+  }
+
+  private fun thermalStatus(): Int {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return -1
+    val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+    return pm.currentThermalStatus
+  }
+
+  private fun battery(): Pair<Int, Boolean> {
+    val intent: Intent? = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+    val pct = if (level >= 0 && scale > 0) (level * 100) / scale else -1
+    val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+    return pct to charging
+  }
+
+  override fun getDeviceInfo(promise: Promise) = runAsync(promise) {
+    val mem = memoryInfo()
+    val (batteryPct, charging) = battery()
+    JSONObject()
+      .put("totalRamBytes", mem.totalMem)
+      .put("availRamBytes", mem.availMem)
+      .put("lowMemory", mem.lowMemory)
+      .put("apiLevel", Build.VERSION.SDK_INT)
+      .put("release", Build.VERSION.RELEASE ?: "")
+      .put("abis", JSONArray(Build.SUPPORTED_ABIS.toList()))
+      .put("freeStorageBytes", StatFs(ctx.filesDir.path).availableBytes)
+      .put("manufacturer", Build.MANUFACTURER ?: "")
+      .put("model", Build.MODEL ?: "")
+      .put("socModel", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else "")
+      .put("cpuCores", Runtime.getRuntime().availableProcessors())
+      .put("isEmulator", isEmulator())
+      .put("thermalStatus", thermalStatus())
+      .put("batteryPct", batteryPct)
+      .put("charging", charging)
+      .toString()
+  }
+
+  override fun getRuntimeMetrics(promise: Promise) = runAsync(promise) {
+    val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val pss = am.getProcessMemoryInfo(intArrayOf(android.os.Process.myPid())).firstOrNull()?.totalPss ?: -1
+    val mem = memoryInfo()
+    val (batteryPct, charging) = battery()
+    JSONObject()
+      .put("pssKb", pss)
+      .put("nativeHeapBytes", Debug.getNativeHeapAllocatedSize())
+      .put("availRamBytes", mem.availMem)
+      .put("lowMemory", mem.lowMemory)
+      .put("thermalStatus", thermalStatus())
+      .put("batteryPct", batteryPct)
+      .put("charging", charging)
+      .put("timestamp", System.currentTimeMillis())
+      .toString()
+  }
+
+  override fun getModelsRoot(promise: Promise) = runAsync(promise) { PathGuard.modelsRoot(ctx).absolutePath }
+
+  // ---- Downloads ------------------------------------------------------------
+
+  override fun enqueueDownload(requestJson: String, promise: Promise) = runAsync(promise) {
+    val request = DownloadRequest.parse(requestJson)
+    val constraints = Constraints.Builder()
+      .setRequiredNetworkType(if (request.unmeteredOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+      .build()
+    val work = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+      .setInputData(workDataOf(ModelDownloadWorker.KEY_REQUEST to requestJson))
+      .setConstraints(constraints)
+      .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+      .addTag("model-download")
+      .build()
+    // KEEP: a running/enqueued job with the same key is never duplicated.
+    WorkManager.getInstance(ctx).enqueueUniqueWork(request.key, ExistingWorkPolicy.KEEP, work).result.get()
+    Unit
+  }
+
+  override fun pauseDownload(key: String, promise: Promise) = runAsync(promise) {
+    requireKey(key)
+    WorkManager.getInstance(ctx).cancelUniqueWork(key).result.get()
+    Unit
+  }
+
+  override fun cancelDownload(key: String, promise: Promise) = runAsync(promise) {
+    val (modelId, version) = requireKey(key)
+    WorkManager.getInstance(ctx).cancelUniqueWork(key).result.get()
+    PathGuard.tempDir(ctx, modelId, version).deleteRecursively()
+    File(PathGuard.tempDir(ctx, modelId, version).parentFile, "$version.staging").deleteRecursively()
+    Unit
+  }
+
+  override fun getDownloadStatus(key: String, promise: Promise) = runAsync(promise) {
+    val (modelId, version) = requireKey(key)
+    val infos = WorkManager.getInstance(ctx).getWorkInfosForUniqueWork(key).get()
+    val info = infos.lastOrNull()
+    val tmp = PathGuard.tempDir(ctx, modelId, version)
+    val partial = tmp.listFiles()?.filter { it.name.endsWith(".part") }?.sumOf { it.length() } ?: 0L
+    val out = JSONObject().put("partialBytes", partial)
+    if (info == null) {
+      out.put("workState", "NONE")
+    } else {
+      out.put("workState", info.state.name)
+      out.put("runAttemptCount", info.runAttemptCount)
+      val data = if (info.state == WorkInfo.State.RUNNING) info.progress else info.outputData
+      out.put("phase", data.getString(ModelDownloadWorker.P_PHASE) ?: "")
+      out.put("bytesDone", data.getLong(ModelDownloadWorker.P_DONE, -1))
+      out.put("bytesTotal", data.getLong(ModelDownloadWorker.P_TOTAL, -1))
+      out.put("errorCode", info.outputData.getString(ModelDownloadWorker.O_ERROR) ?: "")
+      out.put("errorMessage", info.outputData.getString(ModelDownloadWorker.O_MESSAGE) ?: "")
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.state == WorkInfo.State.ENQUEUED) {
+        out.put("stopReason", info.stopReason)
+      }
+    }
+    out.toString()
+  }
+
+  private fun requireKey(key: String): Pair<String, String> {
+    val m = Regex("^model-([a-z0-9][a-z0-9._-]{0,63})-(rne-v[0-9.]+|[a-z0-9][a-z0-9._]{0,63})$").find(key)
+      ?: throw IllegalArgumentException("invalid download key")
+    return PathGuard.requireSafeId(m.groupValues[1]) to PathGuard.requireSafeId(m.groupValues[2])
+  }
+
+  // ---- Installed models ----------------------------------------------------
+
+  override fun readInstallMarker(modelId: String, version: String, promise: Promise) = runAsync(promise) {
+    val marker = File(PathGuard.installDir(ctx, modelId, version), ".installed.json")
+    if (!marker.isFile || marker.length() > 64 * 1024) return@runAsync ""
+    val json = JSONObject(marker.readText())
+    // Attach actual on-disk sizes so JS can detect truncation/tampering cheaply.
+    val files = json.getJSONArray("files")
+    for (i in 0 until files.length()) {
+      val f = files.getJSONObject(i)
+      val file = PathGuard.installedFile(ctx, modelId, version, f.getString("fileName"))
+      f.put("actualSizeBytes", if (file.isFile) file.length() else -1L)
+      f.put("absolutePath", file.absolutePath)
+    }
+    json.toString()
+  }
+
+  override fun sha256File(modelId: String, version: String, fileName: String, promise: Promise) = runAsync(promise) {
+    val file = PathGuard.installedFile(ctx, modelId, version, fileName)
+    val digest = MessageDigest.getInstance("SHA-256")
+    FileInputStream(file).use { input ->
+      val buf = ByteArray(256 * 1024)
+      while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        digest.update(buf, 0, n)
+      }
+    }
+    digest.digest().joinToString("") { "%02x".format(it) }
+  }
+
+  override fun deleteModel(modelId: String, version: String, promise: Promise) = runAsync(promise) {
+    val key = DownloadRequest.keyFor(PathGuard.requireSafeId(modelId), PathGuard.requireSafeId(version))
+    WorkManager.getInstance(ctx).cancelUniqueWork(key).result.get()
+    PathGuard.installDir(ctx, modelId, version).deleteRecursively()
+    PathGuard.tempDir(ctx, modelId, version).deleteRecursively()
+    Unit
+  }
+
+  override fun cleanupOrphans(keepJson: String, promise: Promise) = runAsync(promise) {
+    val keep = JSONArray(keepJson)
+    val keepSet = HashSet<String>()
+    for (i in 0 until keep.length()) {
+      val o = keep.getJSONObject(i)
+      keepSet.add("${PathGuard.requireSafeId(o.getString("modelId"))}/${PathGuard.requireSafeId(o.getString("version"))}")
+    }
+    var removed = 0
+    for (root in listOf(PathGuard.modelsRoot(ctx), PathGuard.tempRoot(ctx))) {
+      root.listFiles()?.forEach { modelDir ->
+        if (!modelDir.isDirectory || modelDir.name == ".tmp") return@forEach
+        modelDir.listFiles()?.forEach { versionDir ->
+          val name = versionDir.name.removeSuffix(".staging")
+          val staging = versionDir.name.endsWith(".staging")
+          if (staging || !keepSet.contains("${modelDir.name}/$name")) {
+            if (versionDir.deleteRecursively()) removed++
+          }
+        }
+        if (modelDir.listFiles()?.isEmpty() == true) modelDir.delete()
+      }
+    }
+    removed.toDouble()
+  }
+}

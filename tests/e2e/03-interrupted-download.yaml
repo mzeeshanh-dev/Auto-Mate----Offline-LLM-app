@@ -1,0 +1,21 @@
+# E2E-05: interrupted download resumes (pause/resume and app kill).
+appId: com.automate.app
+---
+- launchApp
+- tapOn: "Models"
+- tapOn:
+    id: "download-button"
+- tapOn: "Download"
+- extendedWaitUntil:
+    visible:
+      id: "download-progress"
+    timeout: 60000
+- tapOn: "Pause"
+- assertVisible: "Paused"
+- stopApp
+- launchApp
+- tapOn: "Models"
+- assertVisible: "Paused"     # partial data kept after process death
+- tapOn: "Resume"
+- assertVisible:
+    id: "download-progress"

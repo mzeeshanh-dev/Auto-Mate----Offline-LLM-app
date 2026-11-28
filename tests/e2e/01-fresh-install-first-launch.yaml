@@ -1,0 +1,18 @@
+# E2E-01/02/03: fresh install, first launch, no model installed.
+# Precondition: app freshly installed (adb uninstall com.automate.app && adb install app-debug.apk)
+appId: com.automate.app
+---
+- clearState
+- launchApp
+- assertVisible:
+    id: "empty-no-model"
+- assertVisible: "No model installed"
+- assertVisible:
+    id: "model-indicator"
+- tapOn:
+    id: "go-to-models"
+- assertVisible:
+    id: "models-screen"
+- assertVisible: "Qwen3 0.6B"
+- assertVisible: "Not installed"
+- assertVisible: "Physical RAM (reported by Android)"

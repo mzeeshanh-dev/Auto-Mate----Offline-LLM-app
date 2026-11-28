@@ -1,0 +1,17 @@
+# E2E-10: background/foreground during generation; app must not crash, reply completes or is marked interrupted.
+appId: com.automate.app
+---
+- launchApp
+- tapOn:
+    id: "composer-input"
+- inputText: "List ten fruits."
+- tapOn:
+    id: "send-button"
+- pressKey: Home
+- waitForAnimationToEnd:
+    timeout: 5000
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "badge-local"
+    timeout: 300000

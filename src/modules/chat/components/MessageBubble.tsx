@@ -1,0 +1,154 @@
+import React, { memo } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import Clipboard from '@react-native-clipboard/clipboard';
+import { AlertTriangle, Copy, Cpu, Globe, Info, RefreshCw, Brain } from 'lucide-react-native';
+import { AppText, Badge, IconButton } from '../../../shared/components/primitives';
+import { useTheme } from '../../../app/theme/ThemeProvider';
+import { SourceList } from '../../search/components/SourceList';
+import type { SourceRecord } from '../../search/types';
+import { NOTICE_TEXT, type Message } from '../types';
+import { MarkdownMessage } from './MarkdownMessage';
+
+export function formatTimestamp(ts: number): string {
+  const d = new Date(ts);
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+interface Props {
+  message: Message;
+  sources: readonly SourceRecord[];
+  isLast: boolean;
+  canRegenerate: boolean;
+  onRegenerate: () => void;
+}
+
+function GroundingBadge({ message }: { message: Message }): React.JSX.Element | null {
+  if (message.role !== 'assistant' || message.status === 'streaming') {
+    return null;
+  }
+  if (message.grounding === 'web') {
+    return <Badge label="Web-grounded" tone="success" icon={Globe} testID="badge-web" />;
+  }
+  if (message.grounding === 'memory') {
+    return <Badge label="Local model + memory · unverified" tone="info" icon={Brain} />;
+  }
+  if (message.grounding === 'local') {
+    return (
+      <Badge label="Local model · unverified" tone="neutral" icon={Cpu} testID="badge-local" />
+    );
+  }
+  return null;
+}
+
+function MessageBubbleImpl({
+  message,
+  sources,
+  isLast,
+  canRegenerate,
+  onRegenerate,
+}: Props): React.JSX.Element {
+  const { colors, spacing, radius } = useTheme();
+  const isUser = message.role === 'user';
+  const streaming = message.status === 'streaming';
+  const textColor = isUser ? colors.userBubbleText : colors.text;
+
+  return (
+    <View
+      testID={`message-${message.role}`}
+      style={[
+        styles.container,
+        { alignItems: isUser ? 'flex-end' : 'stretch', marginVertical: spacing.xs },
+      ]}
+    >
+      <View
+        style={[
+          styles.bubble,
+          {
+            backgroundColor: isUser ? colors.userBubble : colors.assistantBubble,
+            borderRadius: radius.lg,
+            padding: spacing.md,
+            maxWidth: isUser ? '88%' : '100%',
+            borderWidth: isUser ? 0 : StyleSheet.hairlineWidth,
+            borderColor: colors.border,
+          },
+        ]}
+      >
+        {isUser ? (
+          <AppText color={textColor} selectable>
+            {message.content}
+          </AppText>
+        ) : message.content ? (
+          <MarkdownMessage content={message.content} color={textColor} />
+        ) : streaming ? (
+          <ActivityIndicator color={colors.secondary} accessibilityLabel="Generating" />
+        ) : null}
+
+        {message.notice ? (
+          <View
+            style={[
+              styles.notice,
+              { backgroundColor: colors.surfaceAlt, borderRadius: radius.sm, padding: spacing.sm },
+            ]}
+          >
+            <Info size={14} color={colors.warning} />
+            <AppText variant="caption" style={styles.flex} testID="message-notice">
+              {NOTICE_TEXT[message.notice]}
+            </AppText>
+          </View>
+        ) : null}
+
+        {message.status === 'interrupted' ? (
+          <AppText variant="caption" muted style={{ marginTop: 4 }}>
+            Response stopped before completion.
+          </AppText>
+        ) : null}
+        {message.status === 'error' ? (
+          <View style={[styles.notice, { marginTop: 4 }]}>
+            <AlertTriangle size={14} color={colors.danger} />
+            <AppText variant="caption" color={colors.danger} style={styles.flex}>
+              The response failed{message.errorCode ? ` (${message.errorCode})` : ''}. Try
+              regenerating.
+            </AppText>
+          </View>
+        ) : null}
+
+        {!isUser ? <SourceList sources={sources} /> : null}
+      </View>
+
+      <View style={[styles.meta, { justifyContent: isUser ? 'flex-end' : 'flex-start' }]}>
+        <AppText variant="caption" muted>
+          {formatTimestamp(message.createdAt)}
+        </AppText>
+        <GroundingBadge message={message} />
+        {!isUser && !streaming && message.content ? (
+          <IconButton
+            icon={Copy}
+            size={16}
+            label="Copy response"
+            color={colors.textMuted}
+            onPress={() => Clipboard.setString(message.content)}
+          />
+        ) : null}
+        {!isUser && isLast && canRegenerate && !streaming ? (
+          <IconButton
+            icon={RefreshCw}
+            size={16}
+            label="Regenerate response"
+            color={colors.textMuted}
+            onPress={onRegenerate}
+          />
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+export const MessageBubble = memo(MessageBubbleImpl);
+
+const styles = StyleSheet.create({
+  container: { width: '100%' },
+  bubble: {},
+  notice: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 6 },
+  flex: { flex: 1 },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
+});
