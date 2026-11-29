@@ -1,6 +1,7 @@
 import { logger } from '../../core/logging/logger';
 import { Store, type ReadableStore } from '../../core/state/Store';
 import { isRomanUrdu } from '../chat/agent/suggestions';
+import { alignSelfGender } from './text/selfGender';
 import type { SettingsService } from '../settings/SettingsService';
 import type { TtsAvailability, TtsPort } from './ports';
 import { SentenceChunker, toSpeakable } from './text/speechText';
@@ -41,7 +42,8 @@ export class SpeechPlayer {
     await this.stop();
     const chunker = new SentenceChunker(1);
     // Clean the whole reply first (code blocks span lines), then split into sentences.
-    const clean = toSpeakable(text);
+    // The assistant speaks of itself in the voice's gender ("sakti hoon" for a female voice).
+    const clean = toSpeakable(alignSelfGender(text, this.settings.current.voice.voiceGender));
     const sentences = [...chunker.update(clean), ...chunker.flush()].filter(Boolean);
     if (sentences.length === 0) {
       return false;

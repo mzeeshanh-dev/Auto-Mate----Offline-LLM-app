@@ -16,7 +16,7 @@ import type {
   TtsAvailability,
   TtsPort,
 } from './ports';
-import { romanToDevanagari } from './text/romanUrdu';
+import { hasUrduScript, romanToDevanagari, romanToUrdu, toRomanUrdu } from './text/romanUrdu';
 import { SentenceChunker } from './text/speechText';
 
 export { SAMPLE_RATE, whisperLanguageFor } from './transcribe';
@@ -78,11 +78,16 @@ export function ttsPlanFor(
   availability: Readonly<Record<string, TtsAvailability>>,
 ): { languageTag: string; text: string } {
   const usable = (tag: string) => availability[tag] === 'offline' || availability[tag] === 'online';
-  if (language === 'roman-ur') {
-    if (usable('hi-IN')) {
-      return { languageTag: 'hi-IN', text: romanToDevanagari(text) };
+  if (language === 'roman-ur' || hasUrduScript(text)) {
+    // The Urdu (Pakistan) voice gives the Pakistani accent; the Hindi voice is the fallback.
+    if (usable('ur-PK')) {
+      return { languageTag: 'ur-PK', text: hasUrduScript(text) ? text : romanToUrdu(text) };
     }
-    return { languageTag: usable('en-IN') ? 'en-IN' : 'en-US', text };
+    const roman = hasUrduScript(text) ? toRomanUrdu(text) : text;
+    if (usable('hi-IN')) {
+      return { languageTag: 'hi-IN', text: romanToDevanagari(roman) };
+    }
+    return { languageTag: usable('en-IN') ? 'en-IN' : 'en-US', text: roman };
   }
   return { languageTag: usable('en-US') ? 'en-US' : usable('en-IN') ? 'en-IN' : 'en-US', text };
 }
@@ -301,8 +306,10 @@ export class VoiceService {
         return;
       }
       this.store.update(s => ({ ...s, reply: reply.content }));
+      // A translated reply comes with its Urdu-script form, which the Urdu voice reads best.
+      const speakable = this.deps.chat.state.getSnapshot().spoken[reply.id] ?? reply.content;
       if (voice.autoSpeak) {
-        for (const sentence of chunker.update(reply.content)) {
+        for (const sentence of chunker.update(speakable)) {
           this.speak(turn, sentence, !firstSpoken);
           firstSpoken = true;
         }

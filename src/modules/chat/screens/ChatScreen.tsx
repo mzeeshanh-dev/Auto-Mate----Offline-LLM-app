@@ -54,6 +54,7 @@ export const PHASE_LABEL: Record<ChatPhase, string> = {
   generating: 'Generating response…',
   awaiting_approval: 'Waiting for your decision…',
   using_tool: 'Using a tool…',
+  translating: 'Translating…',
 };
 
 export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
@@ -136,7 +137,7 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
           canRegenerate={canRegenerate}
           onRegenerate={() => void chat.regenerate()}
           speaking={speaking === item.id}
-          onSpeak={() => void speaker.toggle(item.id, item.content)}
+          onSpeak={() => void speaker.toggle(item.id, state.spoken[item.id] ?? item.content)}
         />
         {pending && pending.messageId === item.id ? (
           <ApprovalCard
@@ -166,6 +167,7 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
     ),
     [
       state.sources,
+      state.spoken,
       state.messages.length,
       state.suggestions,
       state.busy,

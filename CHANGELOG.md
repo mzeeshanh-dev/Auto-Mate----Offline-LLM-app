@@ -2,6 +2,30 @@
 
 All notable changes to this project. Format based on Keep a Changelog; versions follow SemVer.
 
+## [1.4.0] — Unreleased (phase 5: Pakistani Urdu voice, translation, voice gender in speech)
+
+### Added
+- **Urdu (Pakistan) voice:** Roman Urdu is spoken by the phone's Urdu voice (`ur-PK`) after conversion to Urdu
+  script, for a Pakistani accent. The Hindi voice remains the fallback when no Urdu voice is installed.
+- **Better Roman Urdu answers (opt-in, online):** Roman Urdu messages are translated to English with MyMemory
+  (free, no key), the on-device model answers in English, and the answer is translated back to Urdu. The English
+  draft is not shown; the chat shows "Translating…". Falls back to a normal answer when offline or over the free
+  daily limit. Settings explains that message text is sent to MyMemory.
+- Shared Urdu lexicon (about 500 words and place names) used in both directions; Urdu → Roman now inserts the
+  short vowels Urdu does not write.
+
+### Changed
+- The assistant speaks of itself in the chosen voice's gender ("madad kar sakti hoon" for the female voice,
+  "sakta hoon" for the male voice), in Roman Urdu and Urdu script.
+- Prompts tell the model the user is in Pakistan (cities, PKR, laws, holidays) unless the user says otherwise.
+
+### Fixed
+- The first request for a language could pick no voice (seen on device for Hindi); the engine now loads the
+  language and retries.
+- Roman Urdu detection recognised too few words ("Islamabad me ghoomne keliye achi jagah batao" was treated as
+  English); it now uses the lexicon, minus words that are also English.
+- Diagnostic log of the chosen TTS voice name (never the spoken text), tag `AutoMateTts`.
+
 ## [1.3.0] — Unreleased (phase 4: voice typing, speak replies, voices, polish)
 
 ### Added

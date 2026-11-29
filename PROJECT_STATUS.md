@@ -30,12 +30,28 @@ Android 16) and tested on the device. Results below; nothing is claimed that was
 | Voice | ✅ Microphone permission prompt → "Listening…" with the mic indicator → after silence, "I didn't hear anything". ⏳ Speech recognition of real speech was **not** tested (no one spoke to the phone) |
 | Voice language switch, backdrop | Fixed after the device check (it was collapsed or odd). The final build was installed but not re-screenshotted, because the owner started using the phone and testing stopped |
 
-## Phase 4 (2026-11-29): built, not yet installed
+## Phase 4 (2026-11-29): installed and tested on the device
 
-- Voice typing in the composer, Speak on replies, female/male voice, hints, notched tab bar, no bounce, Roman-only
-  replies.
-- Tests: 32 suites / 503 tests ✅. Release build ✅ (3 min 47 s).
-- **Not installed or device-tested:** the phone was disconnected after the build.
+| Area | Observed |
+|---|---|
+| Notched tab bar, no glow | ✅ |
+| Speak on a reply | ✅ Google TTS plays; button turns into "Stop speaking" and resets when done |
+| Long-press hints | ✅ "Speak to type: tap, talk, then tap ✓" |
+| Composer voice typing | ✅ Recording UI (timer, ✕, ✓) → "I didn't hear anything" with no speech. ⏳ Real speech not tested (laptop speaker audio did not reach the phone mic) |
+| Female / male voice | ✅ Real voices, no pitch shift: en-US female `en-us-x-tpf-local`, male `en-us-x-iom-local`; hi-IN female `hi-in-x-hia-local`, male `hi-in-x-hid-local` (from the `AutoMateTts` log) |
+
+## Phase 5 (2026-11-29): Pakistani Urdu voice, translation, gendered speech
+
+| Area | Observed on device |
+|---|---|
+| Urdu voice | ✅ The phone has `ur-pk-x-cfn-local` (offline). Speak on a Roman Urdu reply used it. It is the only Urdu voice, so the male choice is a lower pitch |
+| Translation bridge | ✅ "Pakistan me sab se bara shehar kaun sa hai?" → reply in Roman Urdu after translation, Pakistan context. ⚠️ The 0.6B model answered Islamabad (wrong: Karachi) — a model-quality limit, not translation |
+| MyMemory | ✅ Reachable without a key. Free limit about 5,000 characters/day |
+| Second check | "Islamabad me ghoomne keliye achi jagah batao" was first not recognised as Roman Urdu (English reply). Detection now uses the lexicon; after the fix the reply came back translated into Roman Urdu with Roman Urdu suggestions. Loanwords in Urdu script ("international airport") were garbled; added to the lexicon |
+| Tests | 33 suites / 521 tests ✅ |
+
+Not tested: speech-to-speech in the Voice tab with a real person speaking; how the Urdu voice sounds (no one
+listened during the test).
 
 ## Not done or open
 

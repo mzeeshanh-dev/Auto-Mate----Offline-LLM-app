@@ -277,6 +277,22 @@ export function SettingsScreen(): React.JSX.Element {
 
       <WebResearchSettings />
 
+      <SectionHeader title="Translation" />
+      <Card>
+        <ToggleRow
+          testID="settings-translation"
+          label="Better Roman Urdu answers"
+          description="Translates your Roman Urdu message to English, lets the on-device model answer, then translates the answer back to Urdu and speaks it in the Urdu (Pakistan) voice."
+          value={current.translationEnabled}
+          onValueChange={translationEnabled => void save({ translationEnabled })}
+        />
+        <AppText variant="caption" muted>
+          Uses MyMemory, a free online translation service: the text of those messages and answers
+          is sent to it (nothing else). Free limit: about 5,000 characters a day; after that,
+          answers are made without translation. Off by default.
+        </AppText>
+      </Card>
+
       <SectionHeader title="Downloads" />
       <Card>
         <ToggleRow

@@ -6,10 +6,13 @@ import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import android.util.Log
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+
+private const val TAG = "AutoMateTts"
 
 /**
  * Text-to-speech through the phone's own TTS engine (Google Speech Services on
@@ -23,6 +26,7 @@ class SpeechSynth(
 ) {
   private var tts: TextToSpeech? = null
   @Volatile private var ready = false
+  private var lastVoiceKey: String? = null
 
   /** Blocking init (called on the module's IO thread). */
   @Synchronized
@@ -69,7 +73,7 @@ class SpeechSynth(
     }
     out.put("languages", langs)
     val voices = org.json.JSONArray()
-    for (tag in listOf("en-US", "en-IN", "hi-IN")) {
+    for (tag in listOf("en-US", "en-IN", "hi-IN", "ur-PK")) {
       val locale = Locale.forLanguageTag(tag)
       for (v in installedVoices(engine, locale)) {
         voices.put(
@@ -82,6 +86,7 @@ class SpeechSynth(
       }
     }
     out.put("voices", voices)
+    Log.i(TAG, "installed voices: " + (0 until voices.length()).joinToString { i -> voices.getJSONObject(i).let { "${it.getString("name")}(${it.getString("gender")})" } })
     return out
   }
 
@@ -152,11 +157,25 @@ class SpeechSynth(
     // Prefer a voice of the requested gender (offline first); when the engine has none,
     // keep its best voice and shift the pitch so the two choices still sound distinct.
     val wanted = if (gender == "male") "male" else "female"
-    val matching = installedVoices(engine, locale)
+    var candidates = installedVoices(engine, locale)
+    if (candidates.isEmpty()) {
+      // Seen on device: the first request for a language right after the engine starts
+      // can return no voices for it. Selecting the language makes the engine load them.
+      engine.language = locale
+      candidates = installedVoices(engine, locale)
+    }
+    val matching = candidates
       .filter { genderOf(it) == wanted }
       .sortedWith(compareBy<Voice>({ it.isNetworkConnectionRequired }, { -it.quality }))
       .firstOrNull()
-    val voice = matching ?: bestVoice(engine, locale)
+    val voice = matching
+      ?: candidates.sortedWith(compareBy<Voice>({ it.isNetworkConnectionRequired }, { -it.quality }, { it.latency })).firstOrNull()
+    // Diagnostic only: the voice chosen, never the text being spoken.
+    val key = "${voice?.name}|$wanted"
+    if (key != lastVoiceKey) {
+      lastVoiceKey = key
+      Log.i(TAG, "voice=${voice?.name ?: "default"} wanted=$wanted matched=${matching != null} offline=${voice?.isNetworkConnectionRequired == false}")
+    }
     if (voice != null) engine.voice = voice else engine.language = locale
     engine.setPitch(if (matching != null) 1.0f else if (wanted == "male") 0.8f else 1.1f)
     engine.setSpeechRate(rate.coerceIn(0.5f, 2f))

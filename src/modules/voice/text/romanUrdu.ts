@@ -16,6 +16,8 @@
  * is inherently lossy; the lexicon covers the words that matter most.
  */
 
+import { URDU_WORDS } from './urduLexicon';
+
 /** Devanagari ⇄ Roman Urdu for common words (first Roman spelling is canonical). */
 const LEXICON: ReadonlyArray<readonly [string, string, ...string[]]> = [
   ['है', 'hai', 'hy'],
@@ -501,6 +503,17 @@ const URDU_LEXICON: Record<string, string> = {
   دوست: 'dost',
   بھائی: 'bhai',
 };
+/** Single-word entries of the shared lexicon, Urdu script → canonical Roman spelling. */
+const URDU_TO_ROMAN = new Map<string, string>();
+for (const [urdu, roman] of URDU_WORDS) {
+  if (!urdu.includes(' ') && !URDU_TO_ROMAN.has(urdu)) {
+    URDU_TO_ROMAN.set(urdu, roman);
+  }
+}
+for (const [urdu, roman] of Object.entries(URDU_LEXICON)) {
+  URDU_TO_ROMAN.set(urdu, roman);
+}
+
 const URDU_LETTERS: Record<string, string> = {
   ا: 'a',
   آ: 'aa',
@@ -546,27 +559,53 @@ const URDU_LETTERS: Record<string, string> = {
   ئ: 'i',
 };
 
+/** Letters that are vowels (or carry one) inside an Urdu word. */
+const URDU_VOWEL_UNITS = new Set(['a', 'o', 'ee', 'i', 'e']);
+
+/**
+ * Urdu script does not write short vowels. For words outside the lexicon, a
+ * short "a" is inserted between consonants that would otherwise be
+ * unpronounceable in Roman letters (نمک → namak, تک → tak), which is the most
+ * common pattern; frequent exceptions (garm, dard) are in the lexicon.
+ */
 function urduWordToRoman(raw: string): string {
   const word = raw.replace(HARAKAT, '');
-  const known = URDU_LEXICON[word];
+  const known = URDU_TO_ROMAN.get(word);
   if (known) {
     return known;
   }
   const chars = Array.from(word);
-  let out = '';
+  const units: string[] = [];
   chars.forEach((ch, i) => {
     const isLast = i === chars.length - 1;
     const isFirst = i === 0;
-    if (ch === 'و') {
-      out += isFirst ? 'w' : 'o';
-    } else if (ch === 'ی') {
-      out += isFirst ? 'y' : isLast ? 'i' : 'ee';
+    if (ch === 'ھ' && units.length > 0) {
+      // Aspiration joins the previous consonant (پھ → ph, کھ → kh).
+      units[units.length - 1] += 'h';
+    } else if (ch === 'و') {
+      units.push(isFirst ? 'w' : 'o');
+    } else if (ch === 'ی' || ch === 'ي') {
+      units.push(isFirst ? 'y' : isLast ? 'i' : 'ee');
     } else if (ch === 'ے' || ch === 'ۓ') {
-      out += 'e';
+      units.push('e');
     } else if (ch === 'ہ' && isLast && i > 0) {
-      out += 'a';
+      units.push('a');
+    } else if (ch === 'ا') {
+      units.push('a');
     } else {
-      out += URDU_LETTERS[ch] ?? '';
+      const letter = URDU_LETTERS[ch] ?? '';
+      if (letter) {
+        units.push(letter);
+      }
+    }
+  });
+  const isVowel = (u: string) => URDU_VOWEL_UNITS.has(u) || /^[aeiou]+$/.test(u);
+  let out = '';
+  units.forEach((u, i) => {
+    out += u;
+    const next = units[i + 1];
+    if (!isVowel(u) && next !== undefined && !isVowel(next)) {
+      out += 'a';
     }
   });
   return out;
@@ -576,8 +615,26 @@ function urduWordToRoman(raw: string): string {
 const URDU_WORD = /[\u0620-\u065F\u066E-\u06D3\u06D5\u06FA-\u06FF]+/g;
 const HARAKAT = /[\u064B-\u065F]/g;
 
+/** Multi-word lexicon entries (اسلام آباد → Islamabad), longest first. */
+const URDU_PHRASES: ReadonlyArray<readonly [RegExp, string]> = URDU_WORDS.filter(([urdu]) =>
+  urdu.includes(' '),
+)
+  .sort((a, b) => b[0].length - a[0].length)
+  .map(([urdu, roman]) => [
+    // Whole words only: an Urdu letter may not touch either end of the phrase.
+    new RegExp(
+      `(^|[^\\u0600-\\u06FF])${urdu.split(' ').join('\\s+')}(?=[^\\u0600-\\u06FF]|$)`,
+      'g',
+    ),
+    roman,
+  ]);
+
 export function urduToRoman(text: string): string {
-  return text
+  let out = text;
+  for (const [pattern, roman] of URDU_PHRASES) {
+    out = out.replace(pattern, (_m, before: string) => before + roman);
+  }
+  return out
     .replace(URDU_WORD, w => urduWordToRoman(w))
     .replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06f0))
     .replace(/\u06D4/g, '.')
@@ -720,4 +777,140 @@ function romanWordToDevanagari(word: string): string {
 /** Roman Urdu sentence → Devanagari for a Hindi TTS voice (English words stay Latin). */
 export function romanToDevanagari(text: string): string {
   return text.replace(/[A-Za-z]+/g, w => romanWordToDevanagari(w));
+}
+
+// ---------------------------------------------------------------------------
+// Roman Urdu → Urdu script (for the Urdu, Pakistan text-to-speech voice)
+
+/** Every Roman spelling in the shared lexicon → Urdu word (first entry wins). */
+const ROMAN_TO_URDU = new Map<string, string>();
+for (const [urdu, ...romans] of URDU_WORDS) {
+  for (const roman of romans) {
+    const key = roman.toLowerCase();
+    if (!ROMAN_TO_URDU.has(key)) {
+      ROMAN_TO_URDU.set(key, urdu);
+    }
+  }
+}
+
+const URDU_DIGRAPHS: ReadonlyArray<readonly [string, string]> = [
+  ['chh', 'چھ'],
+  ['kh', 'خ'],
+  ['gh', 'غ'],
+  ['ch', 'چ'],
+  ['sh', 'ش'],
+  ['zh', 'ژ'],
+  ['jh', 'جھ'],
+  ['th', 'تھ'],
+  ['dh', 'دھ'],
+  ['ph', 'پھ'],
+  ['bh', 'بھ'],
+  ['rh', 'ڑھ'],
+];
+const URDU_SINGLE: Record<string, string> = {
+  b: 'ب',
+  p: 'پ',
+  t: 'ت',
+  j: 'ج',
+  d: 'د',
+  r: 'ر',
+  z: 'ز',
+  s: 'س',
+  f: 'ف',
+  q: 'ق',
+  k: 'ک',
+  c: 'ک',
+  g: 'گ',
+  l: 'ل',
+  m: 'م',
+  n: 'ن',
+  w: 'و',
+  v: 'و',
+  h: 'ہ',
+  y: 'ی',
+  x: 'کس',
+};
+
+function romanWordToUrdu(word: string): string {
+  const lower = word.toLowerCase();
+  const known = ROMAN_TO_URDU.get(lower);
+  if (known) {
+    return known;
+  }
+  if (!/^[a-z]+$/.test(lower) || ENGLISH_WORDS.has(lower) || looksEnglish(word, lower)) {
+    // English words and names stay in Latin letters; the voice reads them as English.
+    return word;
+  }
+  let out = '';
+  let i = 0;
+  while (i < lower.length) {
+    const atStart = i === 0;
+    const rest = lower.slice(i);
+    const isEnd = (len: number) => i + len === lower.length;
+    // Vowels: Urdu writes long vowels and leaves most short ones out.
+    if (rest.startsWith('aa')) {
+      out += atStart ? 'آ' : 'ا';
+      i += 2;
+    } else if (rest.startsWith('ai') || rest.startsWith('ay')) {
+      out += atStart ? 'اے' : isEnd(2) ? 'ے' : 'ی';
+      i += 2;
+    } else if (rest.startsWith('au')) {
+      out += atStart ? 'او' : 'و';
+      i += 2;
+    } else if (rest.startsWith('ee') || rest.startsWith('ii')) {
+      out += atStart ? 'ای' : 'ی';
+      i += 2;
+    } else if (rest.startsWith('oo')) {
+      out += atStart ? 'او' : 'و';
+      i += 2;
+    } else if (rest[0] === 'a') {
+      out += atStart ? 'ا' : isEnd(1) ? 'ا' : '';
+      i += 1;
+    } else if (rest[0] === 'e') {
+      out += atStart ? 'ای' : isEnd(1) ? 'ے' : 'ی';
+      i += 1;
+    } else if (rest[0] === 'i') {
+      out += atStart ? 'ا' : isEnd(1) ? 'ی' : '';
+      i += 1;
+    } else if (rest[0] === 'o') {
+      out += atStart ? 'او' : 'و';
+      i += 1;
+    } else if (rest[0] === 'u') {
+      out += atStart ? 'ا' : isEnd(1) ? 'و' : '';
+      i += 1;
+    } else {
+      const di = URDU_DIGRAPHS.find(([p]) => rest.startsWith(p));
+      if (di) {
+        out += di[1];
+        i += di[0].length;
+      } else {
+        // A word-final "n" after a long vowel is nasal (ں), as in "hain", "kahan".
+        const ch = rest[0]!;
+        out +=
+          ch === 'n' && isEnd(1) && /[aeiou]{2}$|[eo]$/.test(lower.slice(0, i))
+            ? 'ں'
+            : URDU_SINGLE[ch] ?? '';
+        i += 1;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Roman Urdu → Urdu script, so the Urdu (Pakistan) voice speaks with a
+ * Pakistani accent. Common words come from the lexicon with their correct
+ * spelling; other words are spelled phonetically; English words stay Latin.
+ */
+export function romanToUrdu(text: string): string {
+  return text
+    .replace(/[A-Za-z]+/g, w => romanWordToUrdu(w))
+    .replace(/\?/g, '؟')
+    .replace(/,/g, '،')
+    .replace(/\.(\s|$)/g, '۔$1');
+}
+
+/** True when the text contains Urdu (Perso-Arabic) letters. */
+export function hasUrduScript(text: string): boolean {
+  return /[ؠ-يٹ-ۓ]/.test(text);
 }

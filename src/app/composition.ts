@@ -39,6 +39,7 @@ import type { SearchClient } from '../modules/search/services/SearchClient';
 import { SqliteSettingsRepository } from '../modules/settings/SettingsRepository';
 import { SettingsService } from '../modules/settings/SettingsService';
 import type { AppSettings } from '../modules/settings/types';
+import type { TranslatorPort } from '../modules/translation/MyMemoryTranslator';
 import type { SecretPort } from '../infrastructure/native/secrets';
 
 export interface AppServices {
@@ -81,6 +82,8 @@ export interface PlatformDeps {
   /** Encrypted storage for user-provided keys (Android Keystore). */
   readonly secrets: SecretPort;
   readonly voice: VoicePlatform;
+  /** Online Roman Urdu ⇄ English translation (used only when the user enables it). */
+  readonly translator?: TranslatorPort | null;
 }
 
 export async function createAppServices(deps: PlatformDeps): Promise<AppServices> {
@@ -131,6 +134,7 @@ export async function createAppServices(deps: PlatformDeps): Promise<AppServices
     memory,
     summarizer: new SummaryService(deps.engine, messages, summaries),
     metrics,
+    translator: deps.translator ?? null,
   });
   await chat.recover();
 

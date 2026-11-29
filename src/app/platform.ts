@@ -15,6 +15,7 @@ import {
 import { HttpSearchClient } from '../modules/search/services/SearchClient';
 import { BraveClient, WikipediaClient } from '../modules/search/web/clients';
 import { isHttpsBaseUrl } from '../modules/settings/types';
+import { MyMemoryTranslator } from '../modules/translation/MyMemoryTranslator';
 import { nativeSecrets } from '../infrastructure/native/secrets';
 import type { PlatformDeps } from './composition';
 
@@ -33,6 +34,7 @@ export async function createPlatformDeps(): Promise<PlatformDeps> {
       permissions: androidPermissions,
     },
     secrets: nativeSecrets,
+    translator: new MyMemoryTranslator(),
     searchClientFor: async settings => {
       switch (settings.searchProvider) {
         case 'wikipedia':

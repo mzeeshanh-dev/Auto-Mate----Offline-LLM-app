@@ -90,6 +90,12 @@ export const AppSettingsSchema = z.object({
   /** Ask the user before every web search the assistant wants to run. */
   askBeforeSearch: z.boolean(),
   searchProvider: SearchProviderSchema,
+  /**
+   * Translate Roman Urdu through MyMemory (online, free): the model reads and
+   * answers in English, and the answer is translated back to Urdu. Off until
+   * the user enables it, because message text leaves the phone.
+   */
+  translationEnabled: z.boolean(),
   /** Only download models on unmetered networks. */
   downloadOnUnmeteredOnly: z.boolean(),
   /** Inject user-approved memories into prompts. */
@@ -113,6 +119,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoResearch: true,
   askBeforeSearch: true,
   searchProvider: 'wikipedia',
+  translationEnabled: false,
   downloadOnUnmeteredOnly: false,
   memoryEnabled: true,
   activeModelId: null,

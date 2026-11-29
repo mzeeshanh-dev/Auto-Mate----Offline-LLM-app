@@ -3,7 +3,7 @@ import { logger } from '../../../core/logging/logger';
 import { Store, type ReadableStore } from '../../../core/state/Store';
 import type { SettingsService } from '../../settings/SettingsService';
 import type { InferenceEngine, GenerationResult, PromptMessage } from '../../models/runtime/types';
-import { followUpSuggestions } from '../agent/suggestions';
+import { followUpSuggestions, isRomanUrdu } from '../agent/suggestions';
 import {
   TOOLS_SYSTEM_SECTION,
   formatToolCall,
@@ -30,6 +30,8 @@ import {
 import type { MemoryPort, MetricsPort, ModelPort, ResearchPort, SummaryPort } from './ports';
 import { systemPromptFor } from './prompts';
 import { hasIndicScript, toRomanUrdu } from '../../voice/text/romanUrdu';
+import { alignSelfGender } from '../../voice/text/selfGender';
+import type { TranslatorPort } from '../../translation/MyMemoryTranslator';
 import { isInsideThinking, stripThinking } from './thinking';
 
 /** User-visible activity. These map to real pipeline stages, never decoration. */
@@ -44,7 +46,8 @@ export type ChatPhase =
   | 'thinking'
   | 'generating'
   | 'awaiting_approval'
-  | 'using_tool';
+  | 'using_tool'
+  | 'translating';
 
 /** A decision the assistant needs from the user before it continues. */
 export interface PendingAction {
@@ -71,6 +74,8 @@ export interface ChatState {
   readonly pendingAction: PendingAction | null;
   /** Follow-up suggestions for the latest assistant reply, by message id. */
   readonly suggestions: Readonly<Record<string, readonly string[]>>;
+  /** Urdu-script form of translated replies, by message id, for the Urdu voice. */
+  readonly spoken: Readonly<Record<string, string>>;
 }
 
 const INITIAL: ChatState = {
@@ -83,6 +88,7 @@ const INITIAL: ChatState = {
   errorMessage: null,
   pendingAction: null,
   suggestions: {},
+  spoken: {},
 };
 
 export interface ChatServiceDeps {
@@ -96,6 +102,8 @@ export interface ChatServiceDeps {
   readonly memory?: MemoryPort | null;
   readonly summarizer?: SummaryPort | null;
   readonly metrics?: MetricsPort | null;
+  /** Online Roman Urdu ⇄ English translation; used only when the user enabled it. */
+  readonly translator?: TranslatorPort | null;
   readonly now?: () => number;
   /** Store-update throttle for streamed tokens (ms). */
   readonly uiThrottleMs?: number;
@@ -461,6 +469,23 @@ export class ChatService {
       return;
     }
 
+    // 3b. Translation bridge (opt-in): the model reads and answers English, which small
+    // models handle far better than Roman Urdu; the answer is translated back afterwards.
+    const voiceGender = settings.voice.voiceGender;
+    let modelUserText = userText;
+    let bridged = false;
+    if (settings.translationEnabled && this.deps.translator && isRomanUrdu(userText)) {
+      this.store.update(s => ({ ...s, phase: 'translating' }));
+      const english = await this.deps.translator.translate(userText, 'ur', 'en');
+      if (english && english.trim()) {
+        modelUserText = english.trim();
+        bridged = true;
+        logger.info('chat.translated_in', { chars: userText.length });
+      } else {
+        logger.info('chat.translation_unavailable');
+      }
+    }
+
     // 4. Memory (user-approved only).
     let memories: string[] = [];
     if (settings.memoryEnabled && this.deps.memory) {
@@ -504,7 +529,7 @@ export class ChatService {
         systemPrompt: withTools(base),
         maxHistoryMessages: model.historyLimit,
         history,
-        userMessage: userText,
+        userMessage: modelUserText,
         promptBudgetTokens: budget.promptTokens,
         summary,
         memories,
@@ -524,7 +549,19 @@ export class ChatService {
     const publish = (force: boolean): void => {
       const t = this.now();
       const shown = visibleBeforeToolCall(stripThinking(raw));
-      const visible = hasIndicScript(shown) ? toRomanUrdu(shown) : shown;
+      const visible = alignSelfGender(
+        hasIndicScript(shown) ? toRomanUrdu(shown) : shown,
+        voiceGender,
+      );
+      if (bridged) {
+        // The English draft is not shown or spoken; the translated answer replaces it.
+        if (force || t - lastUi >= uiThrottle) {
+          lastUi = t;
+          const phase: ChatPhase = isInsideThinking(raw) ? 'thinking' : 'generating';
+          this.store.update(s => (s.phase === phase ? s : { ...s, phase }));
+        }
+        return;
+      }
       if (force || t - lastUi >= uiThrottle) {
         lastUi = t;
         const phase: ChatPhase = isInsideThinking(raw) ? 'thinking' : 'generating';
@@ -667,6 +704,22 @@ export class ChatService {
     }
 
     const cancelled = result.finishReason === 'cancelled' || this.stopRequested;
+
+    // 8b. Translate a bridged answer back to Urdu: Urdu script for the voice, Roman Urdu on screen.
+    if (bridged && finalText && !cancelled && this.deps.translator) {
+      this.store.update(s => ({ ...s, phase: 'translating' }));
+      const urdu = await this.deps.translator.translate(finalText, 'en', 'ur');
+      if (urdu && hasIndicScript(urdu)) {
+        const gendered = alignSelfGender(urdu, voiceGender);
+        // Line by line, so lists and paragraphs keep their shape.
+        finalText = gendered.split('\n').map(toRomanUrdu).join('\n');
+        this.store.update(s => ({ ...s, spoken: { ...s.spoken, [assistant.id]: gendered } }));
+        logger.info('chat.translated_out', { chars: finalText.length });
+      } else {
+        logger.info('chat.translation_back_unavailable');
+      }
+    }
+    finalText = alignSelfGender(finalText, voiceGender);
     await this.finishMessage(
       assistant,
       finalText,
