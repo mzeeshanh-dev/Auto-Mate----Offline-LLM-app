@@ -41,6 +41,8 @@ export interface TtsPort {
   ): Promise<string>;
   stop(): Promise<void>;
   onEvent(listener: (utteranceId: string, event: TtsEvent) => void): () => void;
+  /** Opens the system installer for voice data; false when the phone has none. */
+  installData(): Promise<boolean>;
 }
 
 export interface SpeechSegment {

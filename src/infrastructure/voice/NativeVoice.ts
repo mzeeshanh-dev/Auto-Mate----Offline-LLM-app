@@ -93,6 +93,10 @@ export class NativeTts implements TtsPort {
     return native().ttsStop();
   }
 
+  installData() {
+    return native().ttsInstallData();
+  }
+
   onEvent(listener: (utteranceId: string, event: TtsEvent) => void) {
     const sub = DeviceEventEmitter.addListener(
       'AutoMateTts',

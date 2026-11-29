@@ -13,7 +13,9 @@ import {
   androidPermissions,
 } from '../infrastructure/voice/NativeVoice';
 import { HttpSearchClient } from '../modules/search/services/SearchClient';
+import { BraveClient, WikipediaClient } from '../modules/search/web/clients';
 import { isHttpsBaseUrl } from '../modules/settings/types';
+import { nativeSecrets } from '../infrastructure/native/secrets';
 import type { PlatformDeps } from './composition';
 
 export async function createPlatformDeps(): Promise<PlatformDeps> {
@@ -30,6 +32,20 @@ export async function createPlatformDeps(): Promise<PlatformDeps> {
       tts: new NativeTts(),
       permissions: androidPermissions,
     },
-    searchClientFor: url => (isHttpsBaseUrl(url) ? new HttpSearchClient(url) : null),
+    secrets: nativeSecrets,
+    searchClientFor: async settings => {
+      switch (settings.searchProvider) {
+        case 'wikipedia':
+          return new WikipediaClient();
+        case 'brave': {
+          const key = await nativeSecrets.get('brave_api_key');
+          return key ? new BraveClient(key) : null;
+        }
+        case 'proxy':
+          return isHttpsBaseUrl(settings.searchProxyUrl)
+            ? new HttpSearchClient(settings.searchProxyUrl)
+            : null;
+      }
+    },
   };
 }

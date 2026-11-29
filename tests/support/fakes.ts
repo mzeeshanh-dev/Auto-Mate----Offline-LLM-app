@@ -38,6 +38,8 @@ export class FakeModelPort implements ModelPort {
 
 export interface FakeEngineScript {
   tokens: string[];
+  /** Per-call token lists (agent loop); falls back to `tokens` after the last entry. */
+  responses?: string[][];
   finishReason?: GenerationResult['finishReason'];
   failWith?: Error;
   failAfterTokens?: number;
@@ -78,7 +80,8 @@ export class FakeEngine implements InferenceEngine {
     this.stopped = false;
     let text = '';
     let n = 0;
-    for (const t of this.script.tokens) {
+    const tokens = this.script.responses?.[this.calls.length - 1] ?? this.script.tokens;
+    for (const t of tokens) {
       if (this.stopped) {
         break;
       }

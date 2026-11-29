@@ -355,6 +355,37 @@ class AutoMateNativeModule(private val ctx: ReactApplicationContext) : NativeAut
     Unit
   }
 
+  override fun ttsInstallData(promise: Promise) = runTts(promise) {
+    val intents = listOf(
+      Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA),
+      Intent("com.android.settings.TTS_SETTINGS"),
+    )
+    val target = intents.firstOrNull { it.resolveActivity(ctx.packageManager) != null }
+    if (target == null) {
+      false
+    } else {
+      target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      ctx.startActivity(target)
+      true
+    }
+  }
+
+  // ---- Secrets (user-provided keys; Android Keystore) ------------------------
+
+  override fun secretSet(name: String, value: String, promise: Promise) = runAsync(promise) {
+    SecretStore.put(ctx, name, value)
+    Unit
+  }
+
+  override fun secretGet(name: String, promise: Promise) = runAsync(promise) {
+    SecretStore.get(ctx, name)
+  }
+
+  override fun secretDelete(name: String, promise: Promise) = runAsync(promise) {
+    SecretStore.delete(ctx, name)
+    Unit
+  }
+
   override fun cleanupOrphans(keepJson: String, promise: Promise) = runAsync(promise) {
     val keep = JSONArray(keepJson)
     val keepSet = HashSet<String>()

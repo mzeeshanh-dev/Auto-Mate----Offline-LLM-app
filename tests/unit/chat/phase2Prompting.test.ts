@@ -47,6 +47,12 @@ describe('system prompt design', () => {
     expect(LOCAL_SYSTEM_PROMPT).not.toMatch(/vehicle|bike|car/i);
   });
 
+  it('contains no quoted example sentence a small model could parrot (seen on device)', () => {
+    for (const prompt of [LOCAL_SYSTEM_PROMPT, COMPACT_SYSTEM_PROMPT]) {
+      expect(prompt).not.toMatch(/"[^"]{6,}"/);
+    }
+  });
+
   it('spells out the Roman Urdu rule (Latin letters, not Urdu/Hindi script)', () => {
     for (const p of [LOCAL_SYSTEM_PROMPT, COMPACT_SYSTEM_PROMPT, GROUNDED_SYSTEM_PROMPT]) {
       expect(p).toMatch(/Roman Urdu/);

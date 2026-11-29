@@ -122,11 +122,13 @@ describe('ResearchService.decide', () => {
     expect(await service.decide('hello')).toEqual({ kind: 'local' });
   });
 
-  it('reports research disabled without consent', async () => {
+  it('asks for approval instead of searching when consent was not given', async () => {
     const { service } = await setup(okClient, { enabled: false });
     expect(await service.decide('latest news')).toEqual({
-      kind: 'unavailable',
-      notice: 'search_disabled_unverified',
+      kind: 'web',
+      query: 'latest news',
+      explicit: false,
+      needsApproval: true,
     });
   });
 
@@ -251,5 +253,68 @@ describe('HttpSearchClient', () => {
     })) as unknown as typeof fetch;
     const client = new HttpSearchClient('https://proxy.example.com', 1000, fetchImpl);
     await expect(client.research('q')).rejects.toMatchObject({ code: 'SEARCH_FAILED' });
+  });
+});
+
+describe('ResearchService phase 3 (providers and approval)', () => {
+  it('needs approval while "ask before each search" is on, not after "always allow"', async () => {
+    const { service, settings } = await setup(okClient);
+    expect(await service.availability()).toEqual({ ok: true, needsApproval: true });
+    await service.rememberApproval('always');
+    expect(settings.current).toMatchObject({
+      webResearchEnabled: true,
+      autoResearch: true,
+      askBeforeSearch: false,
+    });
+    expect(await service.availability()).toEqual({ ok: true, needsApproval: false });
+  });
+
+  it('"once" changes no settings', async () => {
+    const { service, settings } = await setup(okClient, { enabled: false });
+    await service.rememberApproval('once');
+    expect(settings.current.webResearchEnabled).toBe(false);
+  });
+
+  it('reports unavailable when the provider is not set up or the phone is offline', async () => {
+    const none = await setup(null);
+    expect(await none.service.availability()).toEqual({
+      ok: false,
+      notice: 'search_not_configured',
+    });
+    const offline = await setup(okClient);
+    offline.network.online = false;
+    expect(await offline.service.availability()).toEqual({
+      ok: false,
+      notice: 'offline_unverified',
+    });
+  });
+
+  it('a client factory that throws counts as not configured', async () => {
+    const { settings, network, sources } = await setup(okClient);
+    const service = new ResearchService({
+      settings,
+      network,
+      sources,
+      clientFor: () => {
+        throw new Error('keystore unavailable');
+      },
+    });
+    expect(await service.availability()).toEqual({ ok: false, notice: 'search_not_configured' });
+  });
+
+  it('probe runs one real search and reports provider, count and time', async () => {
+    const { service } = await setup(okClient);
+    const r = await service.probe();
+    expect(r).toMatchObject({
+      ok: true,
+      provider: RESPONSE.provider,
+      count: RESPONSE.sources.length,
+    });
+    const failing = await setup({
+      research: async () => {
+        throw new Error('boom');
+      },
+    });
+    expect(await failing.service.probe()).toMatchObject({ ok: false, reason: 'failed' });
   });
 });

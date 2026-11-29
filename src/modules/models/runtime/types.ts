@@ -2,7 +2,8 @@ import type { ReadableStore } from '../../../core/state/Store';
 import type { AppErrorCode } from '../../../core/errors/AppError';
 
 export interface PromptMessage {
-  readonly role: 'system' | 'user' | 'assistant';
+  /** 'tool' carries a tool result back to the model (rendered by the chat template). */
+  readonly role: 'system' | 'user' | 'assistant' | 'tool';
   readonly content: string;
 }
 

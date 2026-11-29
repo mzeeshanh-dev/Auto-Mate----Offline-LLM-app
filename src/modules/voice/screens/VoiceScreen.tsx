@@ -1,5 +1,13 @@
-import React, { useCallback, useEffect } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useRef } from 'react';
+import {
+  Alert,
+  PermissionsAndroid,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Animated, {
@@ -36,6 +44,26 @@ import { AppText, Button, EmptyState, Segmented } from '../../../shared/componen
 import { AppError, userMessageFor } from '../../../core/errors/AppError';
 import type { VoiceLanguage } from '../../settings/types';
 import type { VoicePhase } from '../VoiceService';
+import { ApprovalCard } from '../../chat/components/AgentCards';
+import { ProgressBar } from '../../../shared/components/inputs';
+import { formatBytes } from '../../../shared/utils/format';
+import { toAppError } from '../../../core/errors/AppError';
+
+/** The voice model offered first when none is installed (best accuracy for Roman Urdu). */
+const DEFAULT_VOICE_MODEL = 'whisper-base';
+
+async function askNotificationPermissionOnce(): Promise<void> {
+  if (Platform.OS !== 'android' || Number(Platform.Version) < 33) {
+    return;
+  }
+  try {
+    if (!(await PermissionsAndroid.check('android.permission.POST_NOTIFICATIONS'))) {
+      await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
+    }
+  } catch {
+    // Optional: downloads work without the progress notification.
+  }
+}
 
 const ORB_SIZE = 168;
 
@@ -96,13 +124,8 @@ function Ring({
       );
       opacity.value = withTiming(0.3 - index * 0.07, { duration: 300 });
     } else {
-      scale.value = withRepeat(
-        withSequence(
-          withTiming(1.05 + index * 0.05, { duration: 2400, easing: Easing.inOut(Easing.sin) }),
-          withTiming(1, { duration: 2400, easing: Easing.inOut(Easing.sin) }),
-        ),
-        -1,
-      );
+      // Idle: settle instead of looping forever (battery; lets the UI go idle).
+      scale.value = withSpring(1.04 + index * 0.05, { damping: 18, stiffness: 90 });
       opacity.value = withTiming(0.16 - index * 0.04, { duration: 400 });
     }
   }, [phase, level, index, scale, opacity]);
@@ -245,8 +268,11 @@ function Chip({
 }
 
 export function VoiceScreen(): React.JSX.Element {
-  const { voice, models, settings } = useServices();
+  const { voice, models, settings, chat } = useServices();
   const state = useStore(voice.state);
+  const chatState = useStore(chat.state);
+  const askedVoiceModel = useRef(false);
+  const askedTts = useRef<string | null>(null);
   const modelsState = useStore(models.state);
   const appSettings = useStore(settings.state);
   const { colors, spacing } = useTheme();
@@ -269,6 +295,88 @@ export function VoiceScreen(): React.JSX.Element {
   const setVoice = (patch: Partial<typeof v>) =>
     void settings.update({ voice: { ...v, ...patch } }).catch(() => undefined);
 
+  const voiceView = modelsState.models[DEFAULT_VOICE_MODEL];
+  const voiceDownloading =
+    voiceView !== undefined &&
+    ['QUEUED', 'DOWNLOADING', 'VERIFYING', 'INSTALLING', 'PAUSED'].includes(voiceView.state);
+
+  const downloadVoiceModel = useCallback(() => {
+    const entry = models.manifest.models.find(m => m.id === DEFAULT_VOICE_MODEL);
+    const size = entry ? entry.files.reduce((n, f) => n + f.sizeBytes, 0) : 0;
+    Alert.alert(
+      'Download the voice model?',
+      `Voice needs Whisper Base (about ${formatBytes(
+        size,
+      )}). It is downloaded once from Hugging Face, verified with SHA-256, and then works offline. Audio never leaves your phone.`,
+      [
+        { text: 'Not now', style: 'cancel' },
+        {
+          text: 'Download',
+          onPress: () => {
+            void askNotificationPermissionOnce()
+              .then(() => models.startDownload(DEFAULT_VOICE_MODEL))
+              .catch((e: unknown) =>
+                Alert.alert('Download failed', toAppError(e).message || 'Please try again.'),
+              );
+          },
+        },
+      ],
+    );
+  }, [models]);
+
+  // Missing voice model: ask once per visit, right away (no need to find the Models tab).
+  useFocusEffect(
+    useCallback(() => {
+      if (
+        modelsState.ready &&
+        hasChatModel &&
+        !speechModel &&
+        !voiceDownloading &&
+        !askedVoiceModel.current
+      ) {
+        askedVoiceModel.current = true;
+        downloadVoiceModel();
+      }
+    }, [modelsState.ready, hasChatModel, speechModel, voiceDownloading, downloadVoiceModel]),
+  );
+
+  // Missing text-to-speech voice data: offer the phone's installer (once per language per visit).
+  useFocusEffect(
+    useCallback(() => {
+      if (!speechModel || !v.autoSpeak || askedTts.current === v.language) {
+        return;
+      }
+      askedTts.current = v.language;
+      void voice.speechOutputStatus().then(status => {
+        if (!status.missingLanguage) {
+          return;
+        }
+        Alert.alert(
+          `Install ${status.missingLanguage} voice?`,
+          status.canSpeak
+            ? `Replies will be read by an English voice. Installing the free ${status.missingLanguage} voice data makes Roman Urdu sound natural, and it works offline.`
+            : `Your phone has no ${status.missingLanguage} voice data, so replies cannot be spoken yet. Install it for free from your phone's speech settings.`,
+          [
+            { text: 'Not now', style: 'cancel' },
+            {
+              text: 'Install',
+              onPress: () => {
+                void voice.installVoiceData().then(opened => {
+                  if (!opened) {
+                    Alert.alert(
+                      'Voice data',
+                      'Open Settings → System → Languages → Text-to-speech on your phone to install voices.',
+                    );
+                  }
+                });
+              },
+            },
+          ],
+        );
+      });
+    }, [speechModel, v.autoSpeak, v.language, voice]),
+  );
+
   if (modelsState.ready && (!hasChatModel || !speechModel)) {
     return (
       <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
@@ -282,12 +390,32 @@ export function VoiceScreen(): React.JSX.Element {
               : 'Speech is recognised on this phone with Whisper. Download it once (about 270 MB) and talk offline.'
           }
           action={
-            <Button
-              testID="voice-go-models"
-              label="Open Models"
-              icon={Download}
-              onPress={() => navigation.navigate('Tabs', { screen: 'Models' })}
-            />
+            !hasChatModel ? (
+              <Button
+                testID="voice-go-models"
+                label="Open Models"
+                icon={Download}
+                onPress={() => navigation.navigate('Tabs', { screen: 'Models' })}
+              />
+            ) : voiceDownloading && voiceView ? (
+              <View style={styles.progress} testID="voice-model-progress">
+                <ProgressBar
+                  value={voiceView.bytesTotal > 0 ? voiceView.bytesDone / voiceView.bytesTotal : 0}
+                />
+                <AppText variant="caption" muted style={styles.center}>
+                  {voiceView.state === 'VERIFYING'
+                    ? 'Verifying…'
+                    : `${formatBytes(voiceView.bytesDone)} of ${formatBytes(voiceView.bytesTotal)}`}
+                </AppText>
+              </View>
+            ) : (
+              <Button
+                testID="voice-download-model"
+                label="Download voice model"
+                icon={Download}
+                onPress={downloadVoiceModel}
+              />
+            )
           }
         />
       </View>
@@ -310,18 +438,14 @@ export function VoiceScreen(): React.JSX.Element {
         { backgroundColor: colors.background, paddingTop: insets.top + spacing.md },
       ]}
     >
-      <View
-        pointerEvents="none"
-        style={[styles.backdrop, { backgroundColor: colors.gradientStart }]}
-      />
-
       <View style={[styles.header, { paddingHorizontal: spacing.lg }]}>
         <AppText variant="headline">Talk to Auto Mate</AppText>
         <AppText variant="caption" muted>
           {speechModel?.displayName ?? 'Voice'} · on-device ·{' '}
           {models.getActiveModel()?.displayName ?? ''}
         </AppText>
-        <View style={{ marginTop: spacing.md }}>
+        {/* Stretch: inside a centred column the switch would otherwise collapse to zero width. */}
+        <View style={[styles.languageSwitch, { marginTop: spacing.md }]}>
           <Segmented<VoiceLanguage>
             testID="voice-language"
             value={v.language}
@@ -370,6 +494,13 @@ export function VoiceScreen(): React.JSX.Element {
               {userMessageFor(new AppError(state.errorCode, state.errorMessage ?? ''))}
             </AppText>
           </Animated.View>
+        ) : null}
+        {chatState.pendingAction ? (
+          <ApprovalCard
+            compact
+            action={chatState.pendingAction}
+            onChoose={choice => chat.respondToAction(chatState.pendingAction!.id, choice)}
+          />
         ) : null}
         {state.transcript ? (
           <Animated.View
@@ -427,16 +558,8 @@ export function VoiceScreen(): React.JSX.Element {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { textAlign: 'center' },
-  backdrop: {
-    position: 'absolute',
-    top: -220,
-    alignSelf: 'center',
-    width: 620,
-    height: 620,
-    borderRadius: 310,
-    opacity: 0.7,
-  },
   header: { alignItems: 'center', gap: 2 },
+  languageSwitch: { alignSelf: 'stretch' },
   orbArea: { height: ORB_SIZE + 170, alignItems: 'center', justifyContent: 'center' },
   ring: { position: 'absolute' },
   orb: {
@@ -472,6 +595,7 @@ const styles = StyleSheet.create({
   },
   userBubble: { alignSelf: 'flex-end', maxWidth: '88%' },
   controls: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap' },
+  progress: { width: 240, gap: 6 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

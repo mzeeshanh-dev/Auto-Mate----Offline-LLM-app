@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Auto Mate launcher mark: a speech bubble (chat) holding a sound wave (voice),
+  with a small spark for "assistant". Drawn inside the 66dp adaptive-icon safe zone.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Bubble with a tail at the lower left -->
+    <path
+        android:fillColor="#FFB7E4C7"
+        android:pathData="M40,33h28a11,11 0,0 1,11 11v14a11,11 0,0 1,-11 11h-17l-10,8v-8.4a11,11 0,0 1,-12 -10.6v-14a11,11 0,0 1,11 -11z" />
+    <!-- Sound wave -->
+    <path
+        android:fillColor="#FF1B4332"
+        android:pathData="M42,48.5a2,2 0,0 1,4 0v5a2,2 0,0 1,-4 0z M49,44.5a2,2 0,0 1,4 0v13a2,2 0,0 1,-4 0z M56,41.5a2,2 0,0 1,4 0v19a2,2 0,0 1,-4 0z M63,46.5a2,2 0,0 1,4 0v9a2,2 0,0 1,-4 0z" />
+    <!-- Spark -->
+    <path
+        android:fillColor="#FF40B883"
+        android:pathData="M76,22l1.8,4.7l4.7,1.8l-4.7,1.8l-1.8,4.7l-1.8,-4.7l-4.7,-1.8l4.7,-1.8z" />
+</vector>

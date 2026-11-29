@@ -239,7 +239,11 @@ export class ExecuTorchEngine implements InferenceEngine {
     this.store.update(s => ({ ...s, status: 'generating' }));
 
     const { runner, preprocessor } = loaded;
-    const chat: llm.ChatMessage[] = messages.map(m => ({ role: m.role, content: m.content }));
+    const chat: llm.ChatMessage[] = messages.map(m =>
+      m.role === 'tool'
+        ? { role: 'tool', content: m.content }
+        : { role: m.role, content: m.content },
+    );
     const thinking = params.enableThinking;
     const started = Date.now();
     let firstTokenAt: number | null = null;

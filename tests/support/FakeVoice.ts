@@ -112,6 +112,11 @@ export class FakeTts implements TtsPort {
   async stop() {
     this.stops++;
   }
+  installs = 0;
+  async installData() {
+    this.installs++;
+    return true;
+  }
   onEvent(listener: (id: string, e: TtsEvent) => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

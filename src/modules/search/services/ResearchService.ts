@@ -4,6 +4,7 @@ import type { NetworkStatusPort } from '../../../infrastructure/networking/Netwo
 import type { ResearchPort } from '../../chat/services/ports';
 import type { MessageNotice } from '../../chat/types';
 import type { SettingsService } from '../../settings/SettingsService';
+import type { AppSettings } from '../../settings/types';
 import { buildEvidence, finalizeCitations } from '../citations/evidence';
 import type { SourceRepository } from '../repositories/SourceRepository';
 import type { ResearchDecision, ResearchOutcome, ResearchPhase, SourceRecord } from '../types';
@@ -14,8 +15,8 @@ export interface ResearchServiceDeps {
   readonly settings: SettingsService;
   readonly network: NetworkStatusPort;
   readonly sources: SourceRepository;
-  /** Builds a client for the configured proxy URL; null when not configured. */
-  readonly clientFor: (proxyUrl: string) => SearchClient | null;
+  /** Builds a client for the configured provider; null when it is not usable (e.g. no API key). */
+  readonly clientFor: (settings: AppSettings) => SearchClient | null | Promise<SearchClient | null>;
   readonly maxSources?: number;
   readonly maxCharsPerSource?: number;
   readonly now?: () => number;
@@ -29,9 +30,72 @@ export interface ResearchServiceDeps {
 export class ResearchService implements ResearchPort {
   constructor(private readonly deps: ResearchServiceDeps) {}
 
-  private client(): SearchClient | null {
-    const url = this.deps.settings.current.searchProxyUrl;
-    return url ? this.deps.clientFor(url) : null;
+  private async client(): Promise<SearchClient | null> {
+    try {
+      return await this.deps.clientFor(this.deps.settings.current);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Records the user's answer to a search request. "always" turns on consent and
+   * stops asking; "once" allows this search only. Declining changes nothing.
+   */
+  async rememberApproval(choice: 'once' | 'always'): Promise<void> {
+    if (choice === 'always') {
+      await this.deps.settings.update({
+        webResearchEnabled: true,
+        autoResearch: true,
+        askBeforeSearch: false,
+      });
+    }
+  }
+
+  /** Runs one real search with the configured provider (Settings → Test search). */
+  async probe(
+    query = 'Pakistan',
+  ): Promise<
+    | { ok: true; provider: string; count: number; ms: number }
+    | { ok: false; reason: 'not_configured' | 'offline' | 'failed'; message: string }
+  > {
+    const client = await this.client();
+    if (!client) {
+      return {
+        ok: false,
+        reason: 'not_configured',
+        message: 'The selected provider is not set up.',
+      };
+    }
+    if (!(await this.deps.network.isOnline())) {
+      return { ok: false, reason: 'offline', message: 'This phone is offline.' };
+    }
+    const now = this.deps.now ?? Date.now;
+    const started = now();
+    try {
+      const res = await client.research(query);
+      return { ok: true, provider: res.provider, count: res.sources.length, ms: now() - started };
+    } catch (e) {
+      return {
+        ok: false,
+        reason: 'failed',
+        message: isAppError(e) ? e.message : 'The search request failed.',
+      };
+    }
+  }
+
+  /** Whether a model-requested search may run, and whether it needs the user's approval first. */
+  async availability(): Promise<
+    { ok: true; needsApproval: boolean } | { ok: false; notice: MessageNotice }
+  > {
+    const settings = this.deps.settings.current;
+    if (!(await this.client())) {
+      return { ok: false, notice: 'search_not_configured' };
+    }
+    if (!(await this.deps.network.isOnline())) {
+      return { ok: false, notice: 'offline_unverified' };
+    }
+    return { ok: true, needsApproval: !settings.webResearchEnabled || settings.askBeforeSearch };
   }
 
   async decide(userText: string): Promise<ResearchDecision> {
@@ -43,16 +107,17 @@ export class ResearchService implements ResearchPort {
     if (!intent.explicit && !settings.autoResearch) {
       return { kind: 'local' };
     }
-    if (!settings.webResearchEnabled) {
-      return { kind: 'unavailable', notice: 'search_disabled_unverified' };
+    // Without consent the search is offered to the user instead of being refused.
+    const available = await this.availability();
+    if (!available.ok) {
+      return { kind: 'unavailable', notice: available.notice };
     }
-    if (!this.client()) {
-      return { kind: 'unavailable', notice: 'search_not_configured' };
-    }
-    if (!(await this.deps.network.isOnline())) {
-      return { kind: 'unavailable', notice: 'offline_unverified' };
-    }
-    return { kind: 'web', query: intent.query, explicit: intent.explicit };
+    return {
+      kind: 'web',
+      query: intent.query,
+      explicit: intent.explicit,
+      needsApproval: available.needsApproval,
+    };
   }
 
   async research(
@@ -60,7 +125,7 @@ export class ResearchService implements ResearchPort {
     assistantMessageId: string,
     onPhase: (p: ResearchPhase) => void,
   ): Promise<ResearchOutcome> {
-    const client = this.client();
+    const client = await this.client();
     if (!client) {
       return { ok: false, notice: 'search_not_configured' };
     }

@@ -125,7 +125,9 @@ function MessageBubbleImpl({
         <AppText variant="caption" muted>
           {formatTimestamp(message.createdAt)}
         </AppText>
-        <GroundingBadge message={message} />
+        <View style={styles.badgeSlot}>
+          <GroundingBadge message={message} />
+        </View>
         {!isUser && !streaming && message.content ? (
           <IconButton
             icon={Copy}
@@ -157,4 +159,5 @@ const styles = StyleSheet.create({
   notice: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 6 },
   flex: { flex: 1 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
+  badgeSlot: { justifyContent: 'center' },
 });

@@ -6,6 +6,9 @@ import { useTheme } from '../../../app/theme/ThemeProvider';
 import { confirmOpenLink } from '../../chat/components/MarkdownMessage';
 import type { SourceRecord } from '../types';
 
+/** Wikipedia pages have no publication date; the stored date is the last update. */
+const WIKI_DOMAIN = /(^|\.)wikipedia\.org$/;
+
 export function formatRetrieved(ts: number): string {
   return new Date(ts).toLocaleString();
 }
@@ -35,7 +38,9 @@ export function SourceItem({ source }: { source: SourceRecord }): React.JSX.Elem
       </View>
       <AppText variant="caption" muted numberOfLines={1}>
         {source.domain}
-        {source.publishedAt ? ` · published ${source.publishedAt}` : ''}
+        {source.publishedAt
+          ? ` · ${WIKI_DOMAIN.test(source.domain) ? 'updated' : 'published'} ${source.publishedAt}`
+          : ''}
       </AppText>
       <AppText variant="caption" muted>
         Retrieved {formatRetrieved(source.retrievedAt)}

@@ -205,7 +205,7 @@ describe('ChatService', () => {
 
   it('abstains without generating when research finds no reliable sources', async () => {
     const research: ResearchPort = {
-      decide: async q => ({ kind: 'web', query: q, explicit: false }),
+      decide: async q => ({ kind: 'web', query: q, explicit: false, needsApproval: false }),
       research: async () => ({ ok: false, notice: 'no_reliable_sources' }),
       finalizeCitations: async (_id, text) => ({ text, notice: null }),
       sourcesForMessages: async () => ({}),
@@ -232,7 +232,7 @@ describe('ChatService', () => {
       fetched: true,
     };
     const research: ResearchPort = {
-      decide: async q => ({ kind: 'web', query: q, explicit: true }),
+      decide: async q => ({ kind: 'web', query: q, explicit: true, needsApproval: false }),
       research: async (_q, _id, onPhase) => {
         onPhase('searching');
         return { ok: true, evidence: 'SOURCES:\n[1] fact', sources: [source] };

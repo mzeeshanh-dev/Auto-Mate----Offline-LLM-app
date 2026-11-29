@@ -36,6 +36,8 @@ import { ResearchService } from '../modules/search/services/ResearchService';
 import type { SearchClient } from '../modules/search/services/SearchClient';
 import { SqliteSettingsRepository } from '../modules/settings/SettingsRepository';
 import { SettingsService } from '../modules/settings/SettingsService';
+import type { AppSettings } from '../modules/settings/types';
+import type { SecretPort } from '../infrastructure/native/secrets';
 
 export interface AppServices {
   readonly db: SqlDatabase;
@@ -53,6 +55,7 @@ export interface AppServices {
   readonly network: NetworkMonitor;
   readonly files: ModelFilePort;
   readonly voice: VoiceService;
+  readonly secrets: SecretPort;
 }
 
 export interface VoicePlatform {
@@ -67,7 +70,12 @@ export interface PlatformDeps {
   readonly files: ModelFilePort;
   readonly engine: InferenceEngine;
   readonly network: NetworkMonitor;
-  readonly searchClientFor: (proxyUrl: string) => SearchClient | null;
+  /** Builds the research client for the configured provider (Wikipedia, Brave with the user's key, or proxy). */
+  readonly searchClientFor: (
+    settings: AppSettings,
+  ) => SearchClient | null | Promise<SearchClient | null>;
+  /** Encrypted storage for user-provided keys (Android Keystore). */
+  readonly secrets: SecretPort;
   readonly voice: VoicePlatform;
 }
 
@@ -151,5 +159,6 @@ export async function createAppServices(deps: PlatformDeps): Promise<AppServices
     network: deps.network,
     files: deps.files,
     voice,
+    secrets: deps.secrets,
   };
 }

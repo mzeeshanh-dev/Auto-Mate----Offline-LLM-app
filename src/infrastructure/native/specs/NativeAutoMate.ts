@@ -42,6 +42,13 @@ export interface Spec extends TurboModule {
     flush: boolean,
   ): Promise<string>;
   ttsStop(): Promise<void>;
+  /** Opens the system screen that installs text-to-speech voice data. Resolves false if none exists. */
+  ttsInstallData(): Promise<boolean>;
+  /** Encrypted (Android Keystore AES-GCM) storage for allowlisted user secrets. */
+  secretSet(name: string, value: string): Promise<void>;
+  /** Resolves "" when the secret is absent. */
+  secretGet(name: string): Promise<string>;
+  secretDelete(name: string): Promise<void>;
   /** Removes model and temp directories not listed in keepJson ([{modelId,version}]). Returns count removed. */
   cleanupOrphans(keepJson: string): Promise<number>;
 }

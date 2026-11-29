@@ -9,7 +9,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useTheme } from '../theme/ThemeProvider';
 import type { RootStackParamList, TabParamList } from './types';
-import { AnimatedTabBar } from './AnimatedTabBar';
+import { AnimatedTabBar, VOICE_BUTTON_OVERHANG } from './AnimatedTabBar';
 import { ChatScreen } from '../../modules/chat/screens/ChatScreen';
 import { HistoryScreen } from '../../modules/chat/screens/HistoryScreen';
 import { VoiceScreen } from '../../modules/voice/screens/VoiceScreen';
@@ -33,6 +33,8 @@ function Tabs(): React.JSX.Element {
         headerTintColor: colors.text,
         headerShadowVisible: false,
         animation: 'shift',
+        // The raised voice button overlaps the top of the tab bar; keep content clear of it.
+        sceneStyle: { paddingBottom: VOICE_BUTTON_OVERHANG },
       }}
     >
       <Tab.Screen name="Chat" component={ChatScreen} />

@@ -66,6 +66,15 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 /** Bumped when stored settings need a one-time upgrade (see SettingsRepository.load). */
 export const SETTINGS_REVISION = 2;
 
+/**
+ * Where web research comes from:
+ * - wikipedia: built in, no key, encyclopedic and frequently updated;
+ * - brave: full web and news through the user's own Brave Search API key (stored encrypted on the device);
+ * - proxy: a self-hosted Auto Mate search proxy (docs/deployment/search-proxy.md).
+ */
+export const SearchProviderSchema = z.enum(['wikipedia', 'brave', 'proxy']);
+export type SearchProvider = z.infer<typeof SearchProviderSchema>;
+
 export const AppSettingsSchema = z.object({
   settingsRevision: z.number().int().min(1),
   themeMode: ThemeModeSchema,
@@ -75,6 +84,9 @@ export const AppSettingsSchema = z.object({
   webResearchEnabled: z.boolean(),
   /** Allow the assistant to decide automatically when to search (requires consent). */
   autoResearch: z.boolean(),
+  /** Ask the user before every web search the assistant wants to run. */
+  askBeforeSearch: z.boolean(),
+  searchProvider: SearchProviderSchema,
   /** Only download models on unmetered networks. */
   downloadOnUnmeteredOnly: z.boolean(),
   /** Inject user-approved memories into prompts. */
@@ -96,6 +108,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voice: DEFAULT_VOICE_SETTINGS,
   webResearchEnabled: false,
   autoResearch: true,
+  askBeforeSearch: true,
+  searchProvider: 'wikipedia',
   downloadOnUnmeteredOnly: false,
   memoryEnabled: true,
   activeModelId: null,

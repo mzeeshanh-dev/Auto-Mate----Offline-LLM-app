@@ -15,6 +15,7 @@ import { BUNDLED_MANIFEST, parseManifest } from '../../src/modules/models/catalo
 import { SettingsScreen } from '../../src/modules/settings/screens/SettingsScreen';
 import { VoiceScreen } from '../../src/modules/voice/screens/VoiceScreen';
 import type { InstallMarker } from '../../src/infrastructure/native/AutoMateNative';
+import { MemorySecrets } from '../../src/infrastructure/native/secrets';
 import { createTestDatabase } from '../support/NodeSqliteDatabase';
 import { FakeModelFiles } from '../support/FakeModelFiles';
 import { fakeVoicePlatform } from '../support/FakeVoice';
@@ -63,6 +64,7 @@ async function services(installed: string[] = []) {
     engine: new FakeEngine(),
     network: new NetworkMonitor(),
     searchClientFor: () => null,
+    secrets: new MemorySecrets(),
     voice,
   });
   return { s, voice };

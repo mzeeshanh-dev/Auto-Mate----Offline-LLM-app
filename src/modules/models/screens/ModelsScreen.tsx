@@ -135,6 +135,7 @@ function ModelCard({ view, index }: { view: ModelView; index: number }): React.J
   const modelsState = useStore(models.state);
   const { colors, spacing } = useTheme();
   const [busy, setBusy] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
   const { entry, compatibility } = view;
   const isChat = entry.kind === 'llm';
   const isActive = isChat && modelsState.activeModelId === entry.id;
@@ -266,26 +267,47 @@ function ModelCard({ view, index }: { view: ModelView; index: number }): React.J
         <AppText style={{ marginTop: spacing.sm }}>{entry.description}</AppText>
         {view.resources && isChat ? <ResourceSummary r={view.resources} /> : null}
 
-        <View style={{ marginTop: spacing.sm }}>
-          <KeyValue label="Parameters" value={entry.parameters} />
-          <KeyValue label="Download size" value={formatBytes(totalSize(entry))} />
-          <KeyValue label="Quantization" value={entry.quantization} />
-          {isChat ? (
-            <KeyValue
-              label="Context window (model)"
-              value={`${entry.contextLength.toLocaleString()} tokens`}
-            />
-          ) : null}
-          <KeyValue label="Languages" value={entry.languages} />
-          <KeyValue label="Runtime" value={entry.runtime} />
-          <KeyValue label="Version" value={entry.version} />
-          {compatibility && isChat ? (
-            <KeyValue
-              label="Recommended context on this device"
-              value={`${compatibility.recommendedContextTokens} tokens`}
-            />
-          ) : null}
+        <View style={[styles.summary, { marginTop: spacing.sm }]}>
+          <AppText variant="caption" muted>
+            {entry.parameters} parameters · {formatBytes(totalSize(entry))} download
+          </AppText>
+          <Pressable
+            testID={`details-${entry.id}`}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showDetails }}
+            onPress={() => setShowDetails(x => !x)}
+            style={styles.detailsToggle}
+          >
+            <AppText variant="caption" color={colors.secondary}>
+              {showDetails ? 'Hide details' : 'Details'}
+            </AppText>
+            {showDetails ? (
+              <ChevronUp size={14} color={colors.secondary} />
+            ) : (
+              <ChevronDown size={14} color={colors.secondary} />
+            )}
+          </Pressable>
         </View>
+        {showDetails ? (
+          <Animated.View entering={FadeInDown.duration(180)} style={{ marginTop: spacing.xs }}>
+            <KeyValue label="Quantization" value={entry.quantization} />
+            {isChat ? (
+              <KeyValue
+                label="Context window (model)"
+                value={`${entry.contextLength.toLocaleString()} tokens`}
+              />
+            ) : null}
+            <KeyValue label="Languages" value={entry.languages} />
+            <KeyValue label="Runtime" value={entry.runtime} />
+            <KeyValue label="Version" value={entry.version} />
+            {compatibility && isChat ? (
+              <KeyValue
+                label="Recommended context on this device"
+                value={`${compatibility.recommendedContextTokens} tokens`}
+              />
+            ) : null}
+          </Animated.View>
+        ) : null}
 
         {compatibility && compatibility.reasons.length > 0 ? (
           <View style={[styles.notice, { borderColor: colors.danger }]}>
@@ -619,5 +641,13 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap' },
   notice: { marginTop: 8, padding: 8, borderLeftWidth: 3, gap: 2 },
   resource: { padding: 10, borderRadius: 12, gap: 6 },
+  summary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  detailsToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 6,
+    paddingLeft: 12,
+  },
   bold: { fontWeight: '600' },
 });

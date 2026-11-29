@@ -20,7 +20,13 @@ export type ResearchPhase = 'searching' | 'reviewing' | 'reading' | 'preparing';
 
 export type ResearchDecision =
   | { readonly kind: 'local' }
-  | { readonly kind: 'web'; readonly query: string; readonly explicit: boolean }
+  | {
+      readonly kind: 'web';
+      readonly query: string;
+      readonly explicit: boolean;
+      /** The user must approve this search first (consent not yet given, or "ask every time" is on). */
+      readonly needsApproval: boolean;
+    }
   | { readonly kind: 'unavailable'; readonly notice: MessageNotice };
 
 export type ResearchOutcome =

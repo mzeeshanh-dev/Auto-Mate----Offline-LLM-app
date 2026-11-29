@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -21,13 +21,13 @@ import {
   Segmented,
   ToggleRow,
 } from '../../../shared/components/primitives';
-import { Stepper, TextField } from '../../../shared/components/inputs';
+import { Stepper } from '../../../shared/components/inputs';
+import { WebResearchSettings } from './WebResearchSettings';
 import { Screen } from '../../../shared/components/Screen';
 import { useServices, useStore } from '../../../app/providers/ServicesProvider';
 import type { RootStackParamList } from '../../../app/navigation/types';
 import { toAppError, userMessageFor } from '../../../core/errors/AppError';
 import {
-  isHttpsBaseUrl,
   type GenerationSettings,
   type ThemeMode,
   type VoiceLanguage,
@@ -76,7 +76,6 @@ export function SettingsScreen(): React.JSX.Element {
   const current = useStore(settings.state);
   const modelsState = useStore(models.state);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const [proxyDraft, setProxyDraft] = useState(current.searchProxyUrl);
   const g = current.generation;
 
   const save = (patch: Parameters<typeof settings.update>[0]) =>
@@ -87,8 +86,6 @@ export function SettingsScreen(): React.JSX.Element {
   const voice = current.voice;
   const setVoice = (patch: Partial<VoiceSettings>) => save({ voice: { ...voice, ...patch } });
 
-  const proxyError =
-    proxyDraft !== '' && !isHttpsBaseUrl(proxyDraft) ? 'Must be an https:// URL' : null;
   const activeEntry = modelsState.activeModelId
     ? models.manifest.models.find(m => m.id === modelsState.activeModelId)
     : null;
@@ -245,42 +242,7 @@ export function SettingsScreen(): React.JSX.Element {
         ) : null}
       </Card>
 
-      <SectionHeader title="Web research" />
-      <Card>
-        <ToggleRow
-          testID="toggle-web-research"
-          label="Allow web research"
-          description="When on, search queries (not your conversation) are sent to the configured search proxy. Answers are still generated on this device."
-          value={current.webResearchEnabled}
-          onValueChange={v => void save({ webResearchEnabled: v })}
-        />
-        <ToggleRow
-          label="Research automatically when needed"
-          description="Search for current information (news, prices, releases). When off, research happens only if you ask for it."
-          value={current.autoResearch}
-          disabled={!current.webResearchEnabled}
-          onValueChange={v => void save({ autoResearch: v })}
-        />
-        <TextField
-          label="Search proxy URL"
-          placeholder="https://your-proxy.example.com"
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          value={proxyDraft}
-          onChangeText={setProxyDraft}
-          onEndEditing={() => {
-            if (!proxyError && proxyDraft !== current.searchProxyUrl) {
-              void save({ searchProxyUrl: proxyDraft.trim() });
-            }
-          }}
-          error={proxyError}
-        />
-        <AppText variant="caption" muted>
-          The proxy holds the search API key; no keys are stored in this app. See
-          docs/deployment/search-proxy.md.
-        </AppText>
-      </Card>
+      <WebResearchSettings />
 
       <SectionHeader title="Downloads" />
       <Card>

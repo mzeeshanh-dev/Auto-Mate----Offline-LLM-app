@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon (Android 13+) silhouette of the launcher mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M40,33h28a11,11 0,0 1,11 11v14a11,11 0,0 1,-11 11h-17l-10,8v-8.4a11,11 0,0 1,-12 -10.6v-14a11,11 0,0 1,11 -11z M42,48.5a2,2 0,0 0,4 0v5a2,2 0,0 0,-4 0z M49,44.5a2,2 0,0 0,4 0v13a2,2 0,0 0,-4 0z M56,41.5a2,2 0,0 0,4 0v19a2,2 0,0 0,-4 0z M63,46.5a2,2 0,0 0,4 0v9a2,2 0,0 0,-4 0z" />
+</vector>

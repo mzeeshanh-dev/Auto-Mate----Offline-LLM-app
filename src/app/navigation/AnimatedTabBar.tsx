@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import Animated, {
   Easing,
+  cancelAnimation,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
@@ -35,6 +36,8 @@ const LABELS: Record<keyof TabParamList, string> = {
 
 const ORB = 64;
 const BAR = 64;
+/** How far the voice button (and its halo) rises above the tab bar. */
+export const VOICE_BUTTON_OVERHANG = ORB / 2 - 2;
 
 function TabItem({
   name,
@@ -106,11 +109,12 @@ function VoiceOrbButton({
   const press = useSharedValue(1);
 
   useEffect(() => {
-    breath.value = withRepeat(
-      withTiming(1, { duration: active ? 700 : 2200, easing: Easing.inOut(Easing.sin) }),
-      -1,
-      true,
-    );
+    // Pulse only while voice is busy: an endless idle animation keeps the UI thread
+    // awake (battery) and stops accessibility/automation tools from seeing an idle UI.
+    cancelAnimation(breath);
+    breath.value = active
+      ? withRepeat(withTiming(1, { duration: 700, easing: Easing.inOut(Easing.sin) }), -1, true)
+      : withTiming(0.5, { duration: 300 });
   }, [active, breath]);
 
   const haloStyle = useAnimatedStyle(() => ({

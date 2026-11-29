@@ -2,6 +2,43 @@
 
 All notable changes to this project. Format based on Keep a Changelog; versions follow SemVer.
 
+## [1.2.0] — Unreleased (phase 3: web search, agent loop, security review; tested on the Nubia)
+
+### Added
+- **Working web search with no server:** Wikipedia (built in, free, no key) is the default. The owner's own Brave
+  Search key (encrypted with the Android Keystore) and a self-hosted proxy are optional providers. Settings has a
+  "Test search" button.
+- **Agent loop with tool calling** (Qwen3 native format):
+  - tools: `web_search`, `get_current_datetime`, `calculator` (own parser, no eval);
+  - every call is validated against a schema; at most 2 tool rounds per reply.
+- **Asks before searching:** a card shows the exact query with Search / Always allow / Answer without searching, in
+  both chat and voice.
+- **Follow-up suggestion chips** under the latest reply (English or Roman Urdu), plus a source list with "updated"
+  dates for Wikipedia.
+- **Voice install prompts:** the Voice tab offers the Whisper download (with progress) and opens Android's
+  voice-data installer when a TTS language is missing.
+- **App icon:** adaptive vector icon (bubble + sound wave + spark) with a themed-icon layer.
+
+### Changed
+- Searches send keywords ("prime minister Pakistan"), rank pages by relevance, read the full top article and prefer
+  recent paragraphs for "current/latest" questions.
+- The system prompt no longer contains a quoted example; 0.6B copied it into its replies on device.
+- Replies to Roman Urdu messages that come back in Devanagari or Urdu script are shown in Roman Urdu.
+- Model cards show a short summary; technical details are behind "Details".
+- Idle animations no longer loop forever (battery; lets the UI go idle).
+
+### Fixed
+- **Device-tested:** on screen, the voice button covered the composer, the header badge and message badges were
+  misaligned, and the Voice language switch collapsed to zero width.
+- Wikipedia answered "Azad Kashmir" for Pakistan's prime minister (natural-language query, intro-only text).
+
+### Security
+- Removed `READ/WRITE_EXTERNAL_STORAGE`, `DOWNLOAD_WITHOUT_NOTIFICATION` and an exported `DOWNLOAD_COMPLETE` receiver
+  that a library added.
+- Device-side URL guard: no local addresses, IP literals or credentials, and the final URL after redirects is
+  checked again.
+- Hygiene tests also reject literal control characters; a stray backspace had silently broken a regex.
+
 ## [1.1.0] — Unreleased (phase 2: voice assistant; code complete, device verification pending)
 
 ### Added

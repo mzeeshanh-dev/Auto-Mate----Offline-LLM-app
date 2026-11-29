@@ -28,6 +28,12 @@ export interface ModelPort {
 /** Web research. Implemented in Stage 5; absent means research is unavailable in this build. */
 export interface ResearchPort {
   decide(userText: string): Promise<ResearchDecision>;
+  /** Whether a model-requested search can run now, and whether the user must approve it. */
+  availability?(): Promise<
+    { ok: true; needsApproval: boolean } | { ok: false; notice: MessageNotice }
+  >;
+  /** Persists an "always allow" answer. */
+  rememberApproval?(choice: 'once' | 'always'): Promise<void>;
   research(
     query: string,
     assistantMessageId: string,

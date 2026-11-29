@@ -12,6 +12,7 @@ import { NetworkMonitor } from '../../src/infrastructure/networking/NetworkMonit
 import { ChatScreen } from '../../src/modules/chat/screens/ChatScreen';
 import { ModelsScreen } from '../../src/modules/models/screens/ModelsScreen';
 import { SettingsScreen } from '../../src/modules/settings/screens/SettingsScreen';
+import { MemorySecrets } from '../../src/infrastructure/native/secrets';
 import { createTestDatabase } from '../support/NodeSqliteDatabase';
 import { FakeModelFiles } from '../support/FakeModelFiles';
 import { fakeVoicePlatform } from '../support/FakeVoice';
@@ -51,6 +52,7 @@ async function services(files = new FakeModelFiles()): Promise<AppServices> {
     engine: new FakeEngine(),
     network: new NetworkMonitor(),
     searchClientFor: () => null,
+    secrets: new MemorySecrets(),
     voice: fakeVoicePlatform(),
   });
 }

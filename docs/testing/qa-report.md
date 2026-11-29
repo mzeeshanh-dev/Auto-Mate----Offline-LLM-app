@@ -96,3 +96,24 @@ Known limitations added:
 1. Roman Urdu transliteration is lossy for uncommon words.
 2. No speed estimate is shown until a model has been used once.
 3. Qwen3 4B is expected to be hidden on 8 GB phones with typical background load.
+
+---
+
+## Phase 3 addendum (2026-11-29): device-tested
+
+**Verdict:** chat, web search with approval, sources, suggestions, model management and the voice pipeline up to
+listening work on the Nubia V80 Pro. Real speech recognition and TTS are still unverified on the device.
+
+Defects found on the device and fixed:
+
+| # | Defect | Fix |
+|---|---|---|
+| D1 | 0.6B copied the prompt's Roman Urdu example into its reply | Example removed; regression test (no quoted examples in prompts) |
+| D2 | "Current prime minister of Pakistan" answered with the Azad Kashmir PM | Keyword queries, relevance ranking, full-article reading of the top page, recency focus |
+| D3 | A per-turn Roman Urdu reminder made 0.6B answer in Devanagari | Reminder removed; Indic-script replies are romanised for Roman Urdu turns |
+| D4 | Voice button overlapped the composer; header and message badges misaligned | Scene bottom inset; badge wrappers |
+| D5 | Voice language switch collapsed to zero width; odd backdrop edge | Stretch the switch; backdrop removed |
+| D6 | Endless idle animations kept the UI from going idle (uiautomator failed) | Idle animations settle |
+| D7 | A literal backspace character silently broke a regex (found while debugging D2) | Fixed; hygiene test for control characters |
+
+Measured: 6.2 tokens/s (0.6B). Native heap 2.45 GB with the model loaded.

@@ -2,7 +2,16 @@ import { AppError, toAppError, type AppErrorCode } from '../../../core/errors/Ap
 import { logger } from '../../../core/logging/logger';
 import { Store, type ReadableStore } from '../../../core/state/Store';
 import type { SettingsService } from '../../settings/SettingsService';
-import type { InferenceEngine, GenerationResult } from '../../models/runtime/types';
+import type { InferenceEngine, GenerationResult, PromptMessage } from '../../models/runtime/types';
+import { followUpSuggestions, isRomanUrdu } from '../agent/suggestions';
+import {
+  TOOLS_SYSTEM_SECTION,
+  formatToolCall,
+  parseToolCall,
+  runLocalTool,
+  visibleBeforeToolCall,
+  type ToolCall,
+} from '../agent/tools';
 import { buildContext } from '../../memory/context/ContextBuilder';
 import { computeBudget, estimateMessageTokens } from '../../memory/context/tokenBudget';
 import type { SourceRecord } from '../../search/types';
@@ -20,6 +29,7 @@ import {
 } from '../types';
 import type { MemoryPort, MetricsPort, ModelPort, ResearchPort, SummaryPort } from './ports';
 import { systemPromptFor } from './prompts';
+import { hasIndicScript, toRomanUrdu } from '../../voice/text/romanUrdu';
 import { isInsideThinking, stripThinking } from './thinking';
 
 /** User-visible activity. These map to real pipeline stages, never decoration. */
@@ -32,7 +42,22 @@ export type ChatPhase =
   | 'reading'
   | 'preparing'
   | 'thinking'
-  | 'generating';
+  | 'generating'
+  | 'awaiting_approval'
+  | 'using_tool';
+
+/** A decision the assistant needs from the user before it continues. */
+export interface PendingAction {
+  readonly id: string;
+  readonly kind: 'web_search';
+  readonly query: string;
+  readonly messageId: string;
+}
+
+export type ApprovalChoice = 'once' | 'always' | 'decline';
+
+/** Upper bound on tool calls per reply (agent loop). */
+export const MAX_TOOL_ROUNDS = 2;
 
 export interface ChatState {
   readonly conversationId: string | null;
@@ -42,6 +67,10 @@ export interface ChatState {
   readonly busy: boolean;
   readonly errorCode: AppErrorCode | null;
   readonly errorMessage: string | null;
+  /** Set while the assistant waits for the user's decision (for example to search the web). */
+  readonly pendingAction: PendingAction | null;
+  /** Follow-up suggestions for the latest assistant reply, by message id. */
+  readonly suggestions: Readonly<Record<string, readonly string[]>>;
 }
 
 const INITIAL: ChatState = {
@@ -52,6 +81,8 @@ const INITIAL: ChatState = {
   busy: false,
   errorCode: null,
   errorMessage: null,
+  pendingAction: null,
+  suggestions: {},
 };
 
 export interface ChatServiceDeps {
@@ -84,6 +115,8 @@ export class ChatService {
   private readonly now: () => number;
   private stopRequested = false;
   private readonly finished = new Set<string>();
+  private approvalResolver: ((choice: ApprovalChoice) => void) | null = null;
+  private actionSeq = 0;
 
   constructor(private readonly deps: ChatServiceDeps) {
     this.now = deps.now ?? Date.now;
@@ -138,8 +171,40 @@ export class ChatService {
       return;
     }
     this.stopRequested = true;
+    this.approvalResolver?.('decline');
     this.deps.engine?.stop();
     logger.info('chat.stop_requested');
+  }
+
+  /** The user's answer to the pending action (Search / Always / Answer without). */
+  respondToAction(id: string, choice: ApprovalChoice): void {
+    const pending = this.store.getSnapshot().pendingAction;
+    if (!pending || pending.id !== id || !this.approvalResolver) {
+      return;
+    }
+    const resolve = this.approvalResolver;
+    this.approvalResolver = null;
+    this.store.update(s => ({ ...s, pendingAction: null }));
+    logger.info('chat.action_answered', { kind: pending.kind, choice });
+    resolve(choice);
+  }
+
+  private async requestApproval(messageId: string, query: string): Promise<ApprovalChoice> {
+    const action: PendingAction = {
+      id: `a${++this.actionSeq}`,
+      kind: 'web_search',
+      query,
+      messageId,
+    };
+    this.store.update(s => ({ ...s, pendingAction: action, phase: 'awaiting_approval' }));
+    const choice = await new Promise<ApprovalChoice>(resolve => {
+      this.approvalResolver = resolve;
+    });
+    this.store.update(s => ({ ...s, pendingAction: null }));
+    if (choice !== 'decline') {
+      await this.deps.research?.rememberApproval?.(choice);
+    }
+    return choice;
   }
 
   async send(text: string, options: SendOptions = {}): Promise<void> {
@@ -173,6 +238,7 @@ export class ChatService {
       phase: 'understanding',
       errorCode: null,
       errorMessage: null,
+      suggestions: {},
     }));
 
     let conversationId = this.store.getSnapshot().conversationId;
@@ -192,7 +258,8 @@ export class ChatService {
     } catch (e) {
       this.fail(toAppError(e, 'GENERATION_FAILED'));
     } finally {
-      this.store.update(s => ({ ...s, busy: false, phase: 'idle' }));
+      this.approvalResolver = null;
+      this.store.update(s => ({ ...s, busy: false, phase: 'idle', pendingAction: null }));
     }
   }
 
@@ -264,6 +331,7 @@ export class ChatService {
     const grounding: Grounding = 'local';
     let notice: MessageNotice | null = null;
     let researchQuery: string | null = null;
+    let researchNeedsApproval = false;
     const research = this.deps.research ?? null;
     if (research) {
       const decision = await research.decide(
@@ -271,6 +339,9 @@ export class ChatService {
       );
       if (decision.kind === 'web') {
         researchQuery = decision.query;
+        // An explicit request ("search the web …", globe button) is itself the user's decision.
+        researchNeedsApproval =
+          decision.needsApproval && !decision.explicit && !options.forceResearch;
       } else if (decision.kind === 'unavailable') {
         notice = decision.notice;
       }
@@ -302,6 +373,7 @@ export class ChatService {
         notice,
         researchQuery,
         options.voice === true,
+        researchNeedsApproval,
       );
     } catch (e) {
       const error = toAppError(e, 'GENERATION_FAILED');
@@ -325,6 +397,7 @@ export class ChatService {
     initialNotice: MessageNotice | null,
     researchQuery: string | null,
     voice: boolean,
+    researchNeedsApproval = false,
   ): Promise<void> {
     const engine = this.deps.engine!;
     const model = this.deps.models.getActiveModel();
@@ -338,21 +411,42 @@ export class ChatService {
     let evidence: string | null = null;
     let sources: readonly SourceRecord[] = [];
 
-    // 3. Research.
-    if (research && researchQuery) {
-      const outcome = await research.research(researchQuery, assistant.id, phase => {
+    // 3. Research (intent-detected). Asks the user first when required.
+    const runResearch = async (query: string): Promise<boolean> => {
+      if (!research) {
+        return false;
+      }
+      const outcome = await research.research(query, assistant.id, phase => {
         this.store.update(s => ({ ...s, phase }));
       });
       if (outcome.ok) {
         evidence = outcome.evidence;
         sources = outcome.sources;
         grounding = 'web';
+        notice = null;
         this.store.update(s => ({
           ...s,
           sources: { ...s.sources, [assistant.id]: outcome.sources },
         }));
+        return true;
+      }
+      notice = outcome.notice;
+      return false;
+    };
+    let searched = false;
+    if (research && researchQuery) {
+      const choice = researchNeedsApproval
+        ? await this.requestApproval(assistant.id, researchQuery)
+        : 'once';
+      if (this.stopRequested) {
+        await this.finishMessage(assistant, '', 'interrupted', grounding, notice, null);
+        return;
+      }
+      if (choice === 'decline') {
+        notice = 'search_declined';
       } else {
-        notice = outcome.notice;
+        searched = true;
+        await runResearch(researchQuery);
       }
     }
 
@@ -387,7 +481,7 @@ export class ChatService {
       await engine.load(model);
     }
 
-    // 6. Build the context within budget.
+    // 6. Context budget.
     const contextTokens = Math.min(
       settings.generation.contextTokens,
       model.contextLength,
@@ -395,29 +489,34 @@ export class ChatService {
     );
     const budget = computeBudget(contextTokens, settings.generation.maxNewTokens);
     const summary = await this.deps.summaries.latest(conversationId);
-    const context = buildContext({
-      systemPrompt: systemPromptFor({
-        grounded: evidence !== null,
-        voice,
-        // Small windows (low-memory devices): the full prompt would crowd out history.
-        compact:
-          estimateMessageTokens(systemPromptFor({ grounded: false, voice })) >
-          budget.promptTokens * 0.35,
-      }),
-      maxHistoryMessages: model.historyLimit,
-      history,
-      userMessage: userText,
-      promptBudgetTokens: budget.promptTokens,
-      summary,
-      memories,
-      evidence,
-    });
+    const compact =
+      estimateMessageTokens(systemPromptFor({ grounded: false, voice })) >
+      budget.promptTokens * 0.35;
+    const romanTurn = isRomanUrdu(userText);
+    const withTools = (base: string) =>
+      toolsAllowed() ? `${base}\n\n${TOOLS_SYSTEM_SECTION}` : base;
+    // Tools are offered for ordinary (not yet grounded) answers when the window has room.
+    const toolsAllowed = (): boolean => evidence === null && !compact;
+    const buildTurnContext = () => {
+      const base = systemPromptFor({ grounded: evidence !== null, voice, compact });
+      return buildContext({
+        // No extra per-turn language reminder: on device it pushed Qwen3 0.6B from a
+        // coherent English reply into Devanagari text. Script is enforced after generation.
+        systemPrompt: withTools(base),
+        maxHistoryMessages: model.historyLimit,
+        history,
+        userMessage: userText,
+        promptBudgetTokens: budget.promptTokens,
+        summary,
+        memories,
+        evidence,
+      });
+    };
 
-    // 7. Generate with streaming.
-    this.store.update(s => ({
-      ...s,
-      phase: settings.generation.enableThinking ? 'thinking' : 'generating',
-    }));
+    // 7. Agent loop: generate; if the model calls a tool, run it and generate again.
+    let toolMessages: PromptMessage[] = [];
+    let context = buildTurnContext();
+    let result!: GenerationResult;
     let raw = '';
     let lastUi = 0;
     let lastPersist = 0;
@@ -425,7 +524,7 @@ export class ChatService {
     const persistThrottle = this.deps.persistThrottleMs ?? 1500;
     const publish = (force: boolean): void => {
       const t = this.now();
-      const visible = stripThinking(raw);
+      const visible = visibleBeforeToolCall(stripThinking(raw));
       if (force || t - lastUi >= uiThrottle) {
         lastUi = t;
         const phase: ChatPhase = isInsideThinking(raw) ? 'thinking' : 'generating';
@@ -443,38 +542,119 @@ export class ChatService {
       }
     };
 
-    let result: GenerationResult;
-    try {
-      result = await engine.generate(
-        context.messages,
-        {
-          temperature: settings.generation.temperature,
-          topP: settings.generation.topP,
-          maxNewTokens: Math.min(settings.generation.maxNewTokens, budget.reservedForGeneration),
-          repetitionPenalty: settings.generation.repetitionPenalty,
-          enableThinking: settings.generation.enableThinking,
-        },
-        token => {
-          raw += token;
-          publish(false);
-        },
-      );
-    } catch (e) {
-      const error = toAppError(e, 'GENERATION_FAILED');
-      const partial = stripThinking(raw);
-      await this.finishMessage(
-        assistant,
-        partial,
-        partial ? 'interrupted' : 'error',
-        grounding,
-        notice,
-        error.code,
-      );
-      throw error;
+    for (let round = 0; ; round++) {
+      this.store.update(s => ({
+        ...s,
+        phase: settings.generation.enableThinking ? 'thinking' : 'generating',
+      }));
+      raw = '';
+      try {
+        result = await engine.generate(
+          [...context.messages, ...toolMessages],
+          {
+            temperature: settings.generation.temperature,
+            topP: settings.generation.topP,
+            maxNewTokens: Math.min(settings.generation.maxNewTokens, budget.reservedForGeneration),
+            repetitionPenalty: settings.generation.repetitionPenalty,
+            enableThinking: settings.generation.enableThinking,
+          },
+          token => {
+            raw += token;
+            publish(false);
+          },
+        );
+      } catch (e) {
+        const error = toAppError(e, 'GENERATION_FAILED');
+        const partial = visibleBeforeToolCall(stripThinking(raw));
+        await this.finishMessage(
+          assistant,
+          partial,
+          partial ? 'interrupted' : 'error',
+          grounding,
+          notice,
+          error.code,
+        );
+        throw error;
+      }
+      raw = result.text || raw;
+      const call: ToolCall | null =
+        toolsAllowed() && round < MAX_TOOL_ROUNDS && !this.stopRequested
+          ? parseToolCall(stripThinking(raw))
+          : null;
+      if (!call) {
+        break;
+      }
+      logger.info('chat.tool_call', { tool: call.name, round });
+      this.store.update(s => ({
+        ...s,
+        phase: 'using_tool',
+        messages: s.messages.map(m => (m.id === assistant.id ? { ...m, content: '' } : m)),
+      }));
+      const callText = formatToolCall(call);
+      if (call.name !== 'web_search') {
+        toolMessages = [
+          ...toolMessages,
+          { role: 'assistant', content: callText },
+          { role: 'tool', content: runLocalTool(call, new Date(this.now())) },
+        ];
+        continue;
+      }
+      // Model-requested web search: same consent rules as intent-detected research.
+      const toolError = (message: string) => {
+        toolMessages = [
+          ...toolMessages,
+          { role: 'assistant', content: callText },
+          { role: 'tool', content: JSON.stringify({ error: message }) },
+        ];
+      };
+      if (searched || !research?.availability) {
+        toolError('Web search is not available for this answer. Answer from your own knowledge.');
+        continue;
+      }
+      const available = await research.availability();
+      if (!available.ok) {
+        notice = available.notice;
+        toolError(
+          'Web search is unavailable right now. Answer from your own knowledge and say it may be outdated.',
+        );
+        continue;
+      }
+      const choice = available.needsApproval
+        ? await this.requestApproval(assistant.id, call.args.query)
+        : 'once';
+      if (this.stopRequested) {
+        break;
+      }
+      if (choice === 'decline') {
+        notice = 'search_declined';
+        toolError(
+          'The user declined the web search. Answer from your own knowledge and mention it may be outdated.',
+        );
+        continue;
+      }
+      searched = true;
+      if (await runResearch(call.args.query)) {
+        // Grounded answer from here on: rebuild the prompt with the evidence and citation rules.
+        toolMessages = [];
+        context = buildTurnContext();
+      } else {
+        toolError(
+          'The web search found nothing reliable. Answer from your own knowledge and say it is unverified.',
+        );
+      }
+      if (notice === 'no_reliable_sources') {
+        await this.finishMessage(assistant, '', 'complete', 'none', notice, null);
+        return;
+      }
     }
 
-    raw = result.text || raw;
-    let finalText = stripThinking(raw).trim();
+    let finalText = visibleBeforeToolCall(stripThinking(raw)).trim();
+    // The user wrote Roman Urdu but the model answered in Devanagari/Urdu script:
+    // show it in the script the user reads (small models do this; seen on device).
+    if (romanTurn && hasIndicScript(finalText)) {
+      finalText = toRomanUrdu(finalText);
+      logger.info('chat.reply_romanised');
+    }
     if (result.finishReason === 'length' && !notice) {
       notice = 'length_limit';
     }
@@ -496,6 +676,14 @@ export class ChatService {
       null,
       result.stats.generatedTokens,
     );
+    if (!cancelled && finalText) {
+      const suggestions = followUpSuggestions({
+        userText,
+        usedWeb: grounding === 'web',
+        answerLength: finalText.length,
+      });
+      this.store.update(s => ({ ...s, suggestions: { [assistant.id]: suggestions } }));
+    }
 
     if (this.deps.models.recordGeneration) {
       void this.deps.models

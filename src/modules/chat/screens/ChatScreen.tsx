@@ -31,6 +31,7 @@ import { AppError, toAppError, userMessageFor } from '../../../core/errors/AppEr
 import { MAX_MEMORY_LENGTH } from '../../memory/MemoryService';
 import { Composer } from '../components/Composer';
 import { MessageBubble } from '../components/MessageBubble';
+import { ApprovalCard, SuggestionChips } from '../components/AgentCards';
 import type { ChatPhase } from '../services/ChatService';
 import type { Message } from '../types';
 
@@ -50,6 +51,8 @@ export const PHASE_LABEL: Record<ChatPhase, string> = {
   preparing: 'Preparing an answer…',
   thinking: 'Thinking…',
   generating: 'Generating response…',
+  awaiting_approval: 'Waiting for your decision…',
+  using_tool: 'Using a tool…',
 };
 
 export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
@@ -89,11 +92,13 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
       ),
       headerRight: () => (
         <View style={styles.headerRight}>
-          {net.online === false ? (
-            <Badge label="Offline" tone="warning" icon={WifiOff} testID="status-offline" />
-          ) : net.online ? (
-            <Badge label="Online" tone="success" icon={Wifi} testID="status-online" />
-          ) : null}
+          <View style={styles.badgeSlot}>
+            {net.online === false ? (
+              <Badge label="Offline" tone="warning" icon={WifiOff} testID="status-offline" />
+            ) : net.online ? (
+              <Badge label="Online" tone="success" icon={Wifi} testID="status-online" />
+            ) : null}
+          </View>
           <IconButton
             testID="new-conversation"
             icon={MessageSquarePlus}
@@ -115,7 +120,9 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
 
   const lastMessage = state.messages[state.messages.length - 1];
   const canRegenerate = !state.busy && hasModel && lastMessage?.role === 'assistant';
-  const researchAvailable = appSettings.webResearchEnabled && appSettings.searchProxyUrl !== '';
+  // The globe button asks for a search explicitly; the configured provider decides where it goes.
+  const researchAvailable = true;
+  const pending = state.pendingAction;
 
   const renderItem = useCallback(
     ({ item, index }: { item: Message; index: number }) => (
@@ -127,6 +134,19 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
           canRegenerate={canRegenerate}
           onRegenerate={() => void chat.regenerate()}
         />
+        {pending && pending.messageId === item.id ? (
+          <ApprovalCard
+            compact
+            action={pending}
+            onChoose={choice => chat.respondToAction(pending.id, choice)}
+          />
+        ) : null}
+        {item.role === 'assistant' && index === state.messages.length - 1 && !state.busy ? (
+          <SuggestionChips
+            suggestions={state.suggestions[item.id] ?? []}
+            onPick={text => void chat.send(text)}
+          />
+        ) : null}
         {item.role === 'user' && appSettings.memoryEnabled ? (
           <View style={styles.rememberRow}>
             <IconButton
@@ -143,6 +163,9 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
     [
       state.sources,
       state.messages.length,
+      state.suggestions,
+      state.busy,
+      pending,
       canRegenerate,
       chat,
       appSettings.memoryEnabled,
@@ -325,6 +348,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  badgeSlot: { justifyContent: 'center' },
   phase: {
     flexDirection: 'row',
     alignItems: 'center',

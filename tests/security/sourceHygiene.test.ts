@@ -58,17 +58,32 @@ describe('source hygiene', () => {
     expect(hits.map(h => path.relative(ROOT, h))).toEqual([]);
   });
 
-  it('app code never references the server-side search key', () => {
+  it('app code never reads a build-time or server-side search key', () => {
     const appFiles = files('src').concat(files('android/app/src/main'));
     const hits = appFiles.filter(f =>
-      /BRAVE_API_KEY|subscription-token/i.test(fs.readFileSync(f, 'utf8')),
+      /BRAVE_API_KEY|process\.env|BuildConfig\.\w*KEY/.test(fs.readFileSync(f, 'utf8')),
     );
     expect(hits.map(h => path.relative(ROOT, h))).toEqual([]);
+  });
+
+  it('sends the user-provided Brave key only from the Brave client', () => {
+    const appFiles = files('src').concat(files('android/app/src/main'));
+    const hits = appFiles.filter(f => /subscription-token/i.test(fs.readFileSync(f, 'utf8')));
+    expect(hits.map(h => path.relative(ROOT, h).split(path.sep).join('/'))).toEqual([
+      'src/modules/search/web/clients.ts',
+    ]);
   });
 
   it('contains no literal invisible or bidirectional control characters', () => {
     const invisible = new RegExp('[\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\ufeff]');
     const hits = all.filter(f => invisible.test(fs.readFileSync(f, 'utf8')));
+    expect(hits.map(h => path.relative(ROOT, h))).toEqual([]);
+  });
+
+  it('contains no literal C0 control characters (a stray backspace once broke a regex silently)', () => {
+    // eslint-disable-next-line no-control-regex -- detecting control characters is the point
+    const control = new RegExp('[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]');
+    const hits = all.filter(f => control.test(fs.readFileSync(f, 'utf8')));
     expect(hits.map(h => path.relative(ROOT, h))).toEqual([]);
   });
 });

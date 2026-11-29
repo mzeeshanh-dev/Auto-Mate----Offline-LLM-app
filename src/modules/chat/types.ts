@@ -21,7 +21,8 @@ export type MessageNotice =
   | 'no_reliable_sources' // research ran but found nothing usable
   | 'citations_removed' // model cited sources that were not retrieved; markers removed
   | 'uncited_answer' // web-grounded answer without citation markers
-  | 'length_limit'; // generation stopped at max tokens
+  | 'length_limit' // generation stopped at max tokens
+  | 'search_declined'; // the user chose not to search the web for this answer
 
 export const NOTICE_TEXT: Record<MessageNotice, string> = {
   offline_unverified:
@@ -38,6 +39,8 @@ export const NOTICE_TEXT: Record<MessageNotice, string> = {
   uncited_answer:
     'The model did not cite specific sources. Check the sources below before relying on this answer.',
   length_limit: 'The response reached the maximum length and was cut off.',
+  search_declined:
+    'Answered without a web search, as you chose. Recent facts may be missing or outdated.',
 };
 
 export interface Conversation {

@@ -127,6 +127,36 @@ export class VoiceService {
     return this.deps.stt.loadedModelId();
   }
 
+  /**
+   * Whether replies can be spoken in the chosen language, and what is missing.
+   * "hi-IN" is optional for Roman Urdu (an Indian-English voice can read it),
+   * so it is reported as a recommendation rather than a blocker.
+   */
+  async speechOutputStatus(): Promise<{
+    canSpeak: boolean;
+    missingLanguage: 'English' | 'Hindi' | null;
+  }> {
+    this.ttsAvailability = null;
+    await this.ensureTtsInfo();
+    const a: Readonly<Record<string, TtsAvailability>> = this.ttsAvailability ?? {};
+    const usable = (tag: string) => a[tag] === 'offline' || a[tag] === 'online';
+    const english = usable('en-US') || usable('en-IN');
+    if (this.deps.settings.current.voice.language === 'roman-ur' && !usable('hi-IN')) {
+      return { canSpeak: english, missingLanguage: 'Hindi' };
+    }
+    return { canSpeak: english, missingLanguage: english ? null : 'English' };
+  }
+
+  /** Opens the phone's voice-data installer. */
+  async installVoiceData(): Promise<boolean> {
+    this.ttsAvailability = null;
+    try {
+      return await this.deps.tts.installData();
+    } catch {
+      return false;
+    }
+  }
+
   /** Orb tap: start listening, finish the current utterance, or interrupt speech. */
   async toggle(): Promise<void> {
     const phase = this.store.getSnapshot().phase;

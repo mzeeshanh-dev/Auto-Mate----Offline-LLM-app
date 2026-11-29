@@ -11,6 +11,15 @@
     <!-- Voice input: requested at runtime only when the user starts talking. Audio stays on the device. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!--
+      Least privilege: react-native-blob-util (used only to read our own private files)
+      would add shared-storage permissions and an exported DOWNLOAD_COMPLETE receiver.
+      Auto Mate never touches shared storage or the system DownloadManager.
+    -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION" tools:node="remove" />
+
     <!-- Android 11+ package visibility: lets TextToSpeech bind to the installed TTS engine. -->
     <queries>
         <intent>
@@ -40,6 +49,9 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
       </activity>
+      <receiver
+        android:name="com.ReactNativeBlobUtil.ReactNativeBlobUtilBackgroundReceiver"
+        tools:node="remove" />
       <service
         android:name="androidx.work.impl.foreground.SystemForegroundService"
         android:foregroundServiceType="dataSync"
