@@ -22,6 +22,8 @@ import { SummaryService } from '../modules/memory/SummaryService';
 import { SqliteModelRepository } from '../modules/models/repositories/ModelRepository';
 import { SqliteCalibrationRepository } from '../modules/models/repositories/CalibrationRepository';
 import { VoiceService } from '../modules/voice/VoiceService';
+import { Dictation } from '../modules/voice/Dictation';
+import { SpeechPlayer } from '../modules/voice/SpeechPlayer';
 import type {
   AudioCapturePort,
   PermissionPort,
@@ -55,6 +57,8 @@ export interface AppServices {
   readonly network: NetworkMonitor;
   readonly files: ModelFilePort;
   readonly voice: VoiceService;
+  readonly dictation: Dictation;
+  readonly speaker: SpeechPlayer;
   readonly secrets: SecretPort;
 }
 
@@ -141,6 +145,14 @@ export async function createAppServices(deps: PlatformDeps): Promise<AppServices
     speechModel: () => models.getSpeechModel(),
     hasChatModel: () => models.getActiveModel() !== null,
   });
+  const dictation = new Dictation({
+    audio: deps.voice.audio,
+    stt: deps.voice.stt,
+    permissions: deps.voice.permissions,
+    settings,
+    speechModel: () => models.getSpeechModel(),
+  });
+  const speaker = new SpeechPlayer(deps.voice.tts, settings);
 
   logger.info('app.services_ready', { schemaVersion, ms: Date.now() - startedAt });
   return {
@@ -159,6 +171,8 @@ export async function createAppServices(deps: PlatformDeps): Promise<AppServices
     network: deps.network,
     files: deps.files,
     voice,
+    dictation,
+    speaker,
     secrets: deps.secrets,
   };
 }

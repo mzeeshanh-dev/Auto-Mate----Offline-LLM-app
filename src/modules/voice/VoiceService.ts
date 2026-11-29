@@ -6,7 +6,8 @@ import type { InstalledSpeechFiles } from '../models/runtime/types';
 import type { SettingsService } from '../settings/SettingsService';
 import type { VoiceLanguage } from '../settings/types';
 import { DEFAULT_ENDPOINTER, Endpointer } from './audio/endpointer';
-import { HighPassFilter, concat, keepSegments, normalise } from './audio/pcm';
+import { HighPassFilter } from './audio/pcm';
+import { SAMPLE_RATE, transcribeRecording } from './transcribe';
 import type {
   AudioCapturePort,
   CaptureInfo,
@@ -15,15 +16,10 @@ import type {
   TtsAvailability,
   TtsPort,
 } from './ports';
-import { hasIndicScript, romanToDevanagari, toRomanUrdu } from './text/romanUrdu';
+import { romanToDevanagari } from './text/romanUrdu';
 import { SentenceChunker } from './text/speechText';
-import { cleanTranscript } from './text/transcriptFilter';
 
-export const SAMPLE_RATE = 16000;
-/** Audio kept around each detected speech segment (seconds), so word edges are not clipped. */
-const SEGMENT_PAD_S = 0.15;
-/** Shorter than this after trimming is not worth transcribing (seconds). */
-const MIN_SPEECH_S = 0.35;
+export { SAMPLE_RATE, whisperLanguageFor } from './transcribe';
 
 export type VoicePhase =
   | 'idle'
@@ -73,13 +69,6 @@ export interface VoiceServiceDeps {
   readonly settings: SettingsService;
   readonly speechModel: () => InstalledSpeechFiles | null;
   readonly hasChatModel: () => boolean;
-}
-
-/** Whisper language used for each app voice language. */
-export function whisperLanguageFor(language: VoiceLanguage): string {
-  // Spoken Urdu and Hindi are the same everyday language; Whisper's Hindi path
-  // recognises it more accurately, and the Devanagari output romanises cleanly.
-  return language === 'roman-ur' ? 'hi' : 'en';
 }
 
 /** Chooses a TTS voice for a reply and converts the text for it. */
@@ -268,36 +257,19 @@ export class VoiceService {
     await this.deps.audio.stop().catch(() => undefined);
     this.store.update(s => ({ ...s, phase: 'transcribing', level: 0 }));
     try {
-      const recorded = concat(this.chunks);
+      const chunks = this.chunks;
       this.chunks = [];
-      const segments = await this.deps.stt.detectSpeech(recorded);
-      const padded = segments.map(seg => ({
-        start: Math.max(0, seg.start - SEGMENT_PAD_S),
-        end: seg.end + SEGMENT_PAD_S,
-      }));
-      const speech = keepSegments(recorded, SAMPLE_RATE, padded);
-      if (turn !== this.turn) {
-        return;
-      }
-      if (speech.length < MIN_SPEECH_S * SAMPLE_RATE) {
-        await this.endWithHint(turn, 'no_speech');
-        return;
-      }
       const language = this.deps.settings.current.voice.language;
-      const raw = await this.deps.stt.transcribe(normalise(speech), whisperLanguageFor(language));
+      const result = await transcribeRecording(this.deps.stt, chunks, language);
       if (turn !== this.turn) {
         return;
       }
-      const cleaned = cleanTranscript(raw);
-      if (cleaned.rejected) {
-        logger.info('voice.transcript_rejected', { reason: cleaned.rejected });
-        await this.endWithHint(turn, cleaned.rejected === 'empty' ? 'no_speech' : 'not_understood');
+      if (!result.ok) {
+        logger.info('voice.transcript_rejected', { reason: result.hint });
+        await this.endWithHint(turn, result.hint);
         return;
       }
-      const text =
-        language === 'roman-ur' && hasIndicScript(cleaned.text)
-          ? toRomanUrdu(cleaned.text)
-          : cleaned.text;
+      const text = result.text;
       await this.respond(turn, text);
     } catch (e) {
       await this.fail(turn, toAppError(e, 'TRANSCRIPTION_FAILED'));
@@ -373,6 +345,12 @@ export class VoiceService {
     try {
       const info = await this.deps.tts.info();
       this.ttsAvailability = info.ready ? info.languages : {};
+      const voices = info.voices ?? [];
+      logger.info('voice.tts_voices', {
+        female: voices.filter(v => v.gender === 'female').length,
+        male: voices.filter(v => v.gender === 'male').length,
+        unknown: voices.filter(v => v.gender === 'unknown').length,
+      });
     } catch {
       this.ttsAvailability = {};
     }
@@ -401,7 +379,7 @@ export class VoiceService {
     const id = `u${turn}-${++this.utteranceSeq}`;
     this.pendingUtterances.add(id);
     this.deps.tts
-      .speak(plan.text, plan.languageTag, voice.speechRate, id, first)
+      .speak(plan.text, plan.languageTag, voice.speechRate, id, first, voice.voiceGender)
       .then(result => {
         if (result !== 'OK') {
           this.pendingUtterances.delete(id);

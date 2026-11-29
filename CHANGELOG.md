@@ -2,6 +2,25 @@
 
 All notable changes to this project. Format based on Keep a Changelog; versions follow SemVer.
 
+## [1.3.0] — Unreleased (phase 4: voice typing, speak replies, voices, polish)
+
+### Added
+- **Voice typing in the composer:** tap the mic, speak, then tap ✓. The transcript goes into the input field and you
+  press Send. The composer shows a timer and live level bars; ✕ discards, recordings stop at 60 s, and the voice
+  model download is offered when it is missing.
+- **Speak** button on every finished reply (stop by tapping again). Markdown, code and links are not read.
+- **Female / male voice** (Settings and Voice screen, with Preview). Uses installed voices whose gender is known,
+  otherwise adjusts the pitch.
+- **Press-and-hold hints** on icon buttons, tabs, the composer buttons and the voice controls.
+- **Tab bar with a semicircular notch** holding the voice button; the glow around the button was removed.
+
+### Changed
+- Replies never appear in Urdu or Hindi script: any such text (while streaming and in the final reply) is written
+  in Roman letters, and the prompt asks for English or Roman Urdu only.
+- No bouncy motion: spring animations, sliding text and hopping typing dots became short fades.
+- The centre Voice tab stays speech-to-speech (talk, hear the answer); typing by voice lives in the chat composer.
+- One shared transcription pipeline for voice mode and voice typing.
+
 ## [1.2.0] — Unreleased (phase 3: web search, agent loop, security review; tested on the Nubia)
 
 ### Added

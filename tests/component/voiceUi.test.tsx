@@ -136,11 +136,9 @@ describe('VoiceScreen', () => {
   });
 });
 
-describe('Composer voice entry', () => {
-  it('shows a mic button while empty that opens voice mode, and Send once text is typed', async () => {
-    const { s } = await services();
-    const onVoice = jest.fn();
-    const onSend = jest.fn();
+describe('Composer voice typing (dictation)', () => {
+  const tick = (ms = 10) => new Promise(r => setTimeout(r, ms));
+  const renderComposer = async (s: AppServices, onSend = jest.fn(), onNeed = jest.fn()) => {
     await show(
       s,
       <Composer
@@ -149,14 +147,62 @@ describe('Composer voice entry', () => {
         researchAvailable={false}
         onSend={onSend}
         onStop={() => undefined}
-        onVoice={onVoice}
+        dictation={s.dictation}
+        onNeedVoiceModel={onNeed}
       />,
     );
+    return { onSend, onNeed };
+  };
+
+  it('records, stops, puts the transcript in the input (not sent) and Send sends it', async () => {
+    const { s, voice } = await services(['qwen3-0.6b', 'whisper-base']);
+    voice.stt.transcript = 'what is the weather today';
+    const { onSend } = await renderComposer(s);
     await fireEvent.press(screen.getByTestId('voice-button'));
-    expect(onVoice).toHaveBeenCalled();
-    await fireEvent.changeText(screen.getByTestId('composer-input'), 'hello');
+    await tick();
+    expect(voice.audio.started).toBe(1);
+    expect(screen.getByTestId('dictation-status').props.children).toBe('0:00');
+    voice.audio.push(0.2, 20);
+    await fireEvent.press(screen.getByTestId('dictation-stop'));
+    await tick(30);
+    expect(voice.audio.running).toBe(false);
+    expect(screen.getByTestId('composer-input').props.value).toBe('what is the weather today');
+    expect(onSend).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('send-button'));
-    expect(onSend).toHaveBeenCalledWith('hello', false);
+    expect(onSend).toHaveBeenCalledWith('what is the weather today', false);
+  });
+
+  it('appends to text that is already typed and can be discarded', async () => {
+    const { s, voice } = await services(['qwen3-0.6b', 'whisper-base']);
+    voice.stt.transcript = 'in Lahore';
+    await renderComposer(s);
+    await fireEvent.changeText(screen.getByTestId('composer-input'), 'Weather');
+    await fireEvent.changeText(screen.getByTestId('composer-input'), '');
+    await fireEvent.press(screen.getByTestId('voice-button'));
+    await tick();
+    await fireEvent.press(screen.getByTestId('dictation-cancel'));
+    await tick();
+    expect(voice.audio.running).toBe(false);
+    expect(screen.getByTestId('composer-input').props.value).toBe('');
+  });
+
+  it('offers the voice-model download instead of recording when none is installed', async () => {
+    const { s, voice } = await services(['qwen3-0.6b']);
+    const { onNeed } = await renderComposer(s);
+    await fireEvent.press(screen.getByTestId('voice-button'));
+    expect(onNeed).toHaveBeenCalled();
+    expect(voice.audio.started).toBe(0);
+  });
+
+  it('tells the user when nothing was heard', async () => {
+    const { s, voice } = await services(['qwen3-0.6b', 'whisper-base']);
+    voice.stt.segments = [];
+    await renderComposer(s);
+    await fireEvent.press(screen.getByTestId('voice-button'));
+    await tick();
+    await fireEvent.press(screen.getByTestId('dictation-stop'));
+    await tick(30);
+    expect(screen.getByTestId('dictation-notice').props.children).toBe("I didn't hear anything.");
   });
 });
 
@@ -200,5 +246,43 @@ describe('Settings links and voice section', () => {
       expect(mockNavigation.navigate).toHaveBeenCalledWith(route);
     }
     expect(screen.getByTestId('settings-voice-language')).toBeTruthy();
+  });
+});
+
+describe('Speak on a reply', () => {
+  it('shows a speak button on finished replies that toggles reading aloud', async () => {
+    const { MessageBubble } = require('../../src/modules/chat/components/MessageBubble');
+    const { s } = await services();
+    const onSpeak = jest.fn();
+    const message = {
+      id: 'm1',
+      conversationId: 'c',
+      seq: 2,
+      role: 'assistant',
+      content: 'Paris is the capital of France.',
+      status: 'complete',
+      grounding: 'local',
+      notice: null,
+      errorCode: null,
+      modelId: 'qwen3-0.6b',
+      tokenCount: 7,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    await show(
+      s,
+      <MessageBubble
+        message={message}
+        sources={[]}
+        isLast
+        canRegenerate
+        onRegenerate={() => undefined}
+        speaking={false}
+        onSpeak={onSpeak}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId('speak-button'));
+    expect(onSpeak).toHaveBeenCalled();
+    expect(screen.getByLabelText('Speak this reply')).toBeTruthy();
   });
 });

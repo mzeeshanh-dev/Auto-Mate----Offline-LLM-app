@@ -343,11 +343,13 @@ class AutoMateNativeModule(private val ctx: ReactApplicationContext) : NativeAut
     rate: Double,
     utteranceId: String,
     flush: Boolean,
+    gender: String,
     promise: Promise,
   ) = runTts(promise) {
+    require(gender == "male" || gender == "female") { "invalid gender" }
     require(languageTag.matches(Regex("^[a-z]{2,3}(-[A-Z]{2})?$"))) { "invalid language tag" }
     require(utteranceId.length in 1..64) { "invalid utterance id" }
-    speech.speak(text, languageTag, rate.toFloat(), utteranceId, flush)
+    speech.speak(text, languageTag, rate.toFloat(), utteranceId, flush, gender)
   }
 
   override fun ttsStop(promise: Promise) = runTts(promise) {

@@ -358,10 +358,10 @@ describe('Roman Urdu replies', () => {
     );
   });
 
-  it('leaves replies alone for English questions', async () => {
+  it('never shows Urdu/Hindi script, whatever the question language', async () => {
     const { chat } = await setup({ tokens: ['नमस्ते'] });
     await chat.send('Say hello in Hindi');
-    expect(chat.state.getSnapshot().messages.at(-1)!.content).toBe('नमस्ते');
+    expect(chat.state.getSnapshot().messages.at(-1)!.content).toBe('namaste');
   });
 
   it('adds no per-turn language reminder to the prompt', async () => {

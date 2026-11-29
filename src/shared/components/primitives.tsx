@@ -14,6 +14,7 @@ import {
 import type { LucideIcon } from 'lucide-react-native';
 import { useTheme } from '../../app/theme/ThemeProvider';
 import { MIN_TOUCH } from '../../app/theme/tokens';
+import { showHint } from '../feedback/hint';
 
 type TextVariant = 'caption' | 'body' | 'bodyStrong' | 'title' | 'headline' | 'mono';
 
@@ -136,6 +137,7 @@ export function IconButton({
       hitSlop={4}
       disabled={disabled}
       onPress={onPress}
+      onLongPress={() => showHint(label)}
       style={({ pressed }) => [styles.iconButton, { opacity: disabled ? 0.4 : pressed ? 0.6 : 1 }]}
     >
       <Icon size={size} color={color ?? colors.text} />

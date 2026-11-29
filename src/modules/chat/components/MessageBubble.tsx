@@ -1,8 +1,18 @@
 import React, { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import Clipboard from '@react-native-clipboard/clipboard';
-import { AlertTriangle, Copy, Cpu, Globe, Info, RefreshCw, Brain } from 'lucide-react-native';
+import {
+  AlertTriangle,
+  Brain,
+  Copy,
+  Cpu,
+  Globe,
+  Info,
+  RefreshCw,
+  Square,
+  Volume2,
+} from 'lucide-react-native';
 import { AppText, Badge, IconButton } from '../../../shared/components/primitives';
 import { useTheme } from '../../../app/theme/ThemeProvider';
 import { SourceList } from '../../search/components/SourceList';
@@ -22,6 +32,10 @@ interface Props {
   isLast: boolean;
   canRegenerate: boolean;
   onRegenerate: () => void;
+  /** This reply is being read aloud. */
+  speaking?: boolean;
+  /** Read this reply aloud (or stop). */
+  onSpeak?: () => void;
 }
 
 function GroundingBadge({ message }: { message: Message }): React.JSX.Element | null {
@@ -48,6 +62,8 @@ function MessageBubbleImpl({
   isLast,
   canRegenerate,
   onRegenerate,
+  speaking,
+  onSpeak,
 }: Props): React.JSX.Element {
   const { colors, spacing, radius } = useTheme();
   const isUser = message.role === 'user';
@@ -56,7 +72,7 @@ function MessageBubbleImpl({
 
   return (
     <Animated.View
-      entering={(isUser ? FadeInUp : FadeInDown).duration(260)}
+      entering={FadeIn.duration(180)}
       testID={`message-${message.role}`}
       style={[
         styles.container,
@@ -128,6 +144,16 @@ function MessageBubbleImpl({
         <View style={styles.badgeSlot}>
           <GroundingBadge message={message} />
         </View>
+        {!isUser && !streaming && message.content && onSpeak ? (
+          <IconButton
+            testID="speak-button"
+            icon={speaking ? Square : Volume2}
+            size={16}
+            label={speaking ? 'Stop speaking' : 'Speak this reply'}
+            color={speaking ? colors.secondary : colors.textMuted}
+            onPress={onSpeak}
+          />
+        ) : null}
         {!isUser && !streaming && message.content ? (
           <IconButton
             icon={Copy}

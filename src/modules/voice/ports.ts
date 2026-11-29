@@ -20,10 +20,20 @@ export interface AudioCapturePort {
 
 export type TtsAvailability = 'offline' | 'online' | 'missing_data' | 'unsupported';
 
+export type VoiceGender = 'female' | 'male';
+
+export interface TtsVoice {
+  readonly name: string;
+  readonly locale: string;
+  readonly offline: boolean;
+  readonly gender: VoiceGender | 'unknown';
+}
+
 export interface TtsInfo {
   readonly ready: boolean;
   readonly engine: string;
   readonly languages: Readonly<Record<string, TtsAvailability>>;
+  readonly voices?: readonly TtsVoice[];
 }
 
 export type TtsEvent = 'start' | 'done' | 'stopped' | 'error';
@@ -38,6 +48,7 @@ export interface TtsPort {
     rate: number,
     utteranceId: string,
     flush: boolean,
+    gender?: VoiceGender,
   ): Promise<string>;
   stop(): Promise<void>;
   onEvent(listener: (utteranceId: string, event: TtsEvent) => void): () => void;

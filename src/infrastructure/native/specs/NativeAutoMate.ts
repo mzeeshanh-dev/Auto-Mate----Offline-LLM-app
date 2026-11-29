@@ -40,6 +40,7 @@ export interface Spec extends TurboModule {
     rate: number,
     utteranceId: string,
     flush: boolean,
+    gender: string,
   ): Promise<string>;
   ttsStop(): Promise<void>;
   /** Opens the system screen that installs text-to-speech voice data. Resolves false if none exists. */

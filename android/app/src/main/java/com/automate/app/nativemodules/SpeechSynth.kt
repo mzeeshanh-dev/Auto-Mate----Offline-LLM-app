@@ -68,7 +68,47 @@ class SpeechSynth(
       langs.put(tag, availability(engine, Locale.forLanguageTag(tag)))
     }
     out.put("languages", langs)
+    val voices = org.json.JSONArray()
+    for (tag in listOf("en-US", "en-IN", "hi-IN")) {
+      val locale = Locale.forLanguageTag(tag)
+      for (v in installedVoices(engine, locale)) {
+        voices.put(
+          JSONObject()
+            .put("name", v.name)
+            .put("locale", tag)
+            .put("offline", !v.isNetworkConnectionRequired)
+            .put("gender", genderOf(v)),
+        )
+      }
+    }
+    out.put("voices", voices)
     return out
+  }
+
+  private fun installedVoices(engine: TextToSpeech, locale: Locale): List<Voice> {
+    val voices = try { engine.voices } catch (_: Exception) { null } ?: return emptyList()
+    return voices.filter {
+      it.locale.language == locale.language &&
+        (locale.country.isEmpty() || it.locale.country == locale.country) &&
+        !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+    }
+  }
+
+  /**
+   * Android exposes no gender for voices. Engines that state it in the name
+   * ("female"/"male") are used directly; otherwise the documented Google Speech
+   * Services voice codes are mapped. Unknown voices are "unknown".
+   */
+  private fun genderOf(v: Voice): String {
+    val name = v.name.lowercase(Locale.ROOT)
+    if (name.contains("female") || name.contains("woman")) return "female"
+    if (Regex("(^|[^e])male").containsMatchIn(name)) return "male"
+    val code = Regex("-x-([a-z]{3})").find(name)?.groupValues?.get(1) ?: return "unknown"
+    return when (code) {
+      "iob", "iog", "sfg", "tpc", "tpf", "ena", "ahp", "cxx", "hia", "hic" -> "female"
+      "iol", "iom", "tpd", "end", "ene", "hid", "hie" -> "male"
+      else -> "unknown"
+    }
   }
 
   private fun availability(engine: TextToSpeech, locale: Locale): String =
@@ -94,7 +134,14 @@ class SpeechSynth(
   }
 
   /** Returns "OK" or a reason the language cannot be spoken. */
-  fun speak(text: String, languageTag: String, rate: Float, utteranceId: String, flush: Boolean): String {
+  fun speak(
+    text: String,
+    languageTag: String,
+    rate: Float,
+    utteranceId: String,
+    flush: Boolean,
+    gender: String = "female",
+  ): String {
     if (!ensureReady()) return "TTS_UNAVAILABLE"
     val engine = tts ?: return "TTS_UNAVAILABLE"
     val locale = Locale.forLanguageTag(languageTag)
@@ -102,8 +149,16 @@ class SpeechSynth(
       TextToSpeech.LANG_MISSING_DATA -> return "LANG_MISSING_DATA"
       TextToSpeech.LANG_NOT_SUPPORTED -> return "LANG_NOT_SUPPORTED"
     }
-    val voice = bestVoice(engine, locale)
+    // Prefer a voice of the requested gender (offline first); when the engine has none,
+    // keep its best voice and shift the pitch so the two choices still sound distinct.
+    val wanted = if (gender == "male") "male" else "female"
+    val matching = installedVoices(engine, locale)
+      .filter { genderOf(it) == wanted }
+      .sortedWith(compareBy<Voice>({ it.isNetworkConnectionRequired }, { -it.quality }))
+      .firstOrNull()
+    val voice = matching ?: bestVoice(engine, locale)
     if (voice != null) engine.voice = voice else engine.language = locale
+    engine.setPitch(if (matching != null) 1.0f else if (wanted == "male") 0.8f else 1.1f)
     engine.setSpeechRate(rate.coerceIn(0.5f, 2f))
     val params = Bundle()
     val result = engine.speak(

@@ -27,8 +27,7 @@ function Dot({ delay, color }: { delay: number; color: string }): React.JSX.Elem
     );
   }, [delay, t]);
   const style = useAnimatedStyle(() => ({
-    opacity: 0.35 + t.value * 0.65,
-    transform: [{ translateY: -4 * t.value }],
+    opacity: 0.3 + t.value * 0.7,
   }));
   return <Animated.View style={[styles.dot, { backgroundColor: color }, style]} />;
 }

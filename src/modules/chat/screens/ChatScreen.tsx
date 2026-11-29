@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -32,6 +32,7 @@ import { MAX_MEMORY_LENGTH } from '../../memory/MemoryService';
 import { Composer } from '../components/Composer';
 import { MessageBubble } from '../components/MessageBubble';
 import { ApprovalCard, SuggestionChips } from '../components/AgentCards';
+import { promptVoiceModelDownload } from '../../voice/voiceModelPrompt';
 import type { ChatPhase } from '../services/ChatService';
 import type { Message } from '../types';
 
@@ -56,7 +57,8 @@ export const PHASE_LABEL: Record<ChatPhase, string> = {
 };
 
 export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
-  const { chat, models, network, settings, memory } = useServices();
+  const { chat, models, network, settings, memory, dictation, speaker } = useServices();
+  const speaking = useStore(speaker.state).messageId;
   const state = useStore(chat.state);
   const modelsState = useStore(models.state);
   const net = useStore(network.state);
@@ -133,6 +135,8 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
           isLast={index === state.messages.length - 1}
           canRegenerate={canRegenerate}
           onRegenerate={() => void chat.regenerate()}
+          speaking={speaking === item.id}
+          onSpeak={() => void speaker.toggle(item.id, item.content)}
         />
         {pending && pending.messageId === item.id ? (
           <ApprovalCard
@@ -165,6 +169,8 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
       state.messages.length,
       state.suggestions,
       state.busy,
+      speaking,
+      speaker,
       pending,
       canRegenerate,
       chat,
@@ -209,12 +215,7 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
               action={
                 <View style={[styles.suggestions, { gap: spacing.sm }]}>
                   {SUGGESTIONS.map((s, i) => (
-                    <Animated.View
-                      key={s}
-                      entering={FadeInDown.delay(120 + i * 70)
-                        .springify()
-                        .damping(16)}
-                    >
+                    <Animated.View key={s} entering={FadeIn.delay(120 + i * 70).duration(220)}>
                       <Pressable
                         testID={`suggestion-${i}`}
                         accessibilityRole="button"
@@ -254,7 +255,7 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
 
         {state.busy && state.phase !== 'idle' ? (
           <Animated.View
-            entering={FadeInDown.duration(200)}
+            entering={FadeIn.duration(200)}
             exiting={FadeOut.duration(150)}
             layout={LinearTransition}
             style={[styles.phase, { backgroundColor: colors.accent }]}
@@ -270,7 +271,7 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
 
         {state.errorCode ? (
           <Animated.View
-            entering={FadeInDown.springify().damping(16)}
+            entering={FadeIn.duration(220)}
             style={[
               styles.error,
               { backgroundColor: colors.surfaceAlt, borderColor: colors.danger },
@@ -306,7 +307,10 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
             scrollToEnd();
           }}
           onStop={() => chat.stop()}
-          onVoice={() => navigation.navigate('Voice')}
+          dictation={dictation}
+          onNeedVoiceModel={() =>
+            promptVoiceModelDownload(models, 'Speaking to type needs a voice model.')
+          }
         />
       </Animated.View>
 

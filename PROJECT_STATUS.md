@@ -30,6 +30,13 @@ Android 16) and tested on the device. Results below; nothing is claimed that was
 | Voice | ✅ Microphone permission prompt → "Listening…" with the mic indicator → after silence, "I didn't hear anything". ⏳ Speech recognition of real speech was **not** tested (no one spoke to the phone) |
 | Voice language switch, backdrop | Fixed after the device check (it was collapsed or odd). The final build was installed but not re-screenshotted, because the owner started using the phone and testing stopped |
 
+## Phase 4 (2026-11-29): built, not yet installed
+
+- Voice typing in the composer, Speak on replies, female/male voice, hints, notched tab bar, no bounce, Roman-only
+  replies.
+- Tests: 32 suites / 503 tests ✅. Release build ✅ (3 min 47 s).
+- **Not installed or device-tested:** the phone was disconnected after the build.
+
 ## Not done or open
 
 - Real spoken input (English and Roman Urdu), TTS voices, the Hindi voice-data prompt, and hands-free mode on the

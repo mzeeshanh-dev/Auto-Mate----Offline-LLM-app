@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Gauge,
   Trash2,
+  Volume2,
   type LucideIcon,
 } from 'lucide-react-native';
 import { useTheme } from '../../../app/theme/ThemeProvider';
@@ -72,7 +73,7 @@ function LinkRow({
 }
 
 export function SettingsScreen(): React.JSX.Element {
-  const { settings, conversations, chat, models } = useServices();
+  const { settings, conversations, chat, models, speaker } = useServices();
   const current = useStore(settings.state);
   const modelsState = useStore(models.state);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -150,6 +151,38 @@ export function SettingsScreen(): React.JSX.Element {
           value={voice.autoSpeak}
           onValueChange={autoSpeak => void setVoice({ autoSpeak })}
         />
+        <View style={styles.genderRow}>
+          <AppText variant="bodyStrong">Voice</AppText>
+          <View style={styles.flex}>
+            <Segmented<'female' | 'male'>
+              testID="settings-voice-gender"
+              value={voice.voiceGender}
+              onChange={voiceGender => void setVoice({ voiceGender })}
+              options={[
+                { value: 'female', label: 'Female' },
+                { value: 'male', label: 'Male' },
+              ]}
+            />
+          </View>
+        </View>
+        <Button
+          testID="preview-voice"
+          kind="secondary"
+          label="Preview voice"
+          icon={Volume2}
+          onPress={() =>
+            void speaker.play(
+              'preview',
+              voice.language === 'roman-ur'
+                ? 'Assalam o alaikum, main Auto Mate hoon. Main aap ki kya madad kar sakta hoon?'
+                : 'Hello, I am Auto Mate. How can I help you today?',
+            )
+          }
+        />
+        <AppText variant="caption" muted>
+          Uses the voices installed on your phone. If no matching voice is installed, the pitch is
+          adjusted instead.
+        </AppText>
         <ToggleRow
           label="Hands-free conversation"
           description="Start listening again after each spoken reply."
@@ -328,6 +361,7 @@ export function SettingsScreen(): React.JSX.Element {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  genderRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 6 },
   link: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
   linkIcon: {
     width: 36,

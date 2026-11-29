@@ -52,6 +52,8 @@ export const VoiceSettingsSchema = z.object({
   speechRate: z.number().min(0.5).max(2),
   /** Seconds of silence after speech that end a voice turn. */
   endOfSpeechSilenceSec: z.number().min(0.6).max(3),
+  /** Preferred speaking voice. */
+  voiceGender: z.enum(['female', 'male']),
 });
 export type VoiceSettings = z.infer<typeof VoiceSettingsSchema>;
 
@@ -61,6 +63,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   handsFree: false,
   speechRate: 1,
   endOfSpeechSilenceSec: 1.2,
+  voiceGender: 'female',
 };
 
 /** Bumped when stored settings need a one-time upgrade (see SettingsRepository.load). */

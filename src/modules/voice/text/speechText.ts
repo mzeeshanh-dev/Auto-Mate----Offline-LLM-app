@@ -21,7 +21,7 @@ export function toSpeakable(markdown: string): string {
       // bare URLs
       .replace(/\bhttps?:\/\/\S+/gi, ' ')
       // citation markers like [1] or [2][3]
-      .replace(/\[\d{1,2}\]/g, '')
+      .replace(/\s*\[\d{1,2}\]/g, '')
       // headings, quotes, list bullets, table pipes
       .replace(/^\s{0,3}#{1,6}\s+/gm, '')
       .replace(/^\s*>\s?/gm, '')

@@ -1,19 +1,10 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import {
-  Alert,
-  PermissionsAndroid,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Animated, {
   Easing,
   FadeIn,
-  FadeInDown,
   FadeOut,
   cancelAnimation,
   interpolate,
@@ -22,7 +13,6 @@ import Animated, {
   useSharedValue,
   withRepeat,
   withSequence,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -34,6 +24,7 @@ import {
   MicOff,
   Repeat,
   Square,
+  UserRound,
   Volume2,
   VolumeX,
 } from 'lucide-react-native';
@@ -46,24 +37,9 @@ import type { VoiceLanguage } from '../../settings/types';
 import type { VoicePhase } from '../VoiceService';
 import { ApprovalCard } from '../../chat/components/AgentCards';
 import { ProgressBar } from '../../../shared/components/inputs';
+import { DEFAULT_VOICE_MODEL, promptVoiceModelDownload } from '../voiceModelPrompt';
+import { showHint } from '../../../shared/feedback/hint';
 import { formatBytes } from '../../../shared/utils/format';
-import { toAppError } from '../../../core/errors/AppError';
-
-/** The voice model offered first when none is installed (best accuracy for Roman Urdu). */
-const DEFAULT_VOICE_MODEL = 'whisper-base';
-
-async function askNotificationPermissionOnce(): Promise<void> {
-  if (Platform.OS !== 'android' || Number(Platform.Version) < 33) {
-    return;
-  }
-  try {
-    if (!(await PermissionsAndroid.check('android.permission.POST_NOTIFICATIONS'))) {
-      await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
-    }
-  } catch {
-    // Optional: downloads work without the progress notification.
-  }
-}
 
 const ORB_SIZE = 168;
 
@@ -100,7 +76,7 @@ function Ring({
   useEffect(() => {
     cancelAnimation(scale);
     if (phase === 'listening') {
-      scale.value = withSpring(1 + level * (0.35 + index * 0.22), { damping: 14, stiffness: 140 });
+      scale.value = withTiming(1 + level * (0.35 + index * 0.22), { duration: 180 });
       opacity.value = withTiming(0.18 + level * 0.5 - index * 0.06, { duration: 120 });
     } else if (phase === 'thinking' || phase === 'transcribing' || phase === 'preparing') {
       scale.value = withRepeat(
@@ -125,7 +101,7 @@ function Ring({
       opacity.value = withTiming(0.3 - index * 0.07, { duration: 300 });
     } else {
       // Idle: settle instead of looping forever (battery; lets the UI go idle).
-      scale.value = withSpring(1.04 + index * 0.05, { damping: 18, stiffness: 90 });
+      scale.value = withTiming(1.04 + index * 0.05, { duration: 180 });
       opacity.value = withTiming(0.16 - index * 0.04, { duration: 400 });
     }
   }, [phase, level, index, scale, opacity]);
@@ -214,11 +190,14 @@ function Orb({
             : 'Start talking'
         }
         onPress={onPress}
+        onLongPress={() =>
+          showHint('Tap to talk. Tap again to stop. Tap while I speak to interrupt.')
+        }
         onPressIn={() => {
-          press.value = withSpring(0.93, { damping: 14, stiffness: 300 });
+          press.value = withTiming(0.93, { duration: 180 });
         }}
         onPressOut={() => {
-          press.value = withSpring(1, { damping: 10, stiffness: 200 });
+          press.value = withTiming(1, { duration: 180 });
         }}
       >
         <Animated.View style={[styles.orb, { shadowColor: colors.secondary }, coreStyle]}>
@@ -251,6 +230,7 @@ function Chip({
       accessibilityState={{ checked: active }}
       accessibilityLabel={label}
       onPress={onPress}
+      onLongPress={() => showHint(label)}
       style={[
         styles.chip,
         {
@@ -300,29 +280,10 @@ export function VoiceScreen(): React.JSX.Element {
     voiceView !== undefined &&
     ['QUEUED', 'DOWNLOADING', 'VERIFYING', 'INSTALLING', 'PAUSED'].includes(voiceView.state);
 
-  const downloadVoiceModel = useCallback(() => {
-    const entry = models.manifest.models.find(m => m.id === DEFAULT_VOICE_MODEL);
-    const size = entry ? entry.files.reduce((n, f) => n + f.sizeBytes, 0) : 0;
-    Alert.alert(
-      'Download the voice model?',
-      `Voice needs Whisper Base (about ${formatBytes(
-        size,
-      )}). It is downloaded once from Hugging Face, verified with SHA-256, and then works offline. Audio never leaves your phone.`,
-      [
-        { text: 'Not now', style: 'cancel' },
-        {
-          text: 'Download',
-          onPress: () => {
-            void askNotificationPermissionOnce()
-              .then(() => models.startDownload(DEFAULT_VOICE_MODEL))
-              .catch((e: unknown) =>
-                Alert.alert('Download failed', toAppError(e).message || 'Please try again.'),
-              );
-          },
-        },
-      ],
-    );
-  }, [models]);
+  const downloadVoiceModel = useCallback(
+    () => promptVoiceModelDownload(models, 'Talking to Auto Mate needs a speech model.'),
+    [models],
+  );
 
   // Missing voice model: ask once per visit, right away (no need to find the Models tab).
   useFocusEffect(
@@ -485,7 +446,7 @@ export function VoiceScreen(): React.JSX.Element {
       >
         {state.errorCode ? (
           <Animated.View
-            entering={FadeInDown.springify().damping(16)}
+            entering={FadeIn.duration(220)}
             style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.danger }]}
             testID="voice-error"
           >
@@ -505,7 +466,7 @@ export function VoiceScreen(): React.JSX.Element {
         {state.transcript ? (
           <Animated.View
             key={`t-${state.transcript}`}
-            entering={FadeInDown.springify().damping(16)}
+            entering={FadeIn.duration(220)}
             style={[styles.bubble, styles.userBubble, { backgroundColor: colors.userBubble }]}
           >
             <AppText color={colors.userBubbleText} testID="voice-transcript">
@@ -515,7 +476,7 @@ export function VoiceScreen(): React.JSX.Element {
         ) : null}
         {state.reply ? (
           <Animated.View
-            entering={FadeInDown.delay(80).springify().damping(16)}
+            entering={FadeIn.delay(80).duration(220)}
             style={[
               styles.bubble,
               { backgroundColor: colors.assistantBubble, borderColor: colors.border },
@@ -533,6 +494,13 @@ export function VoiceScreen(): React.JSX.Element {
           label={v.autoSpeak ? 'Speak replies' : 'Muted'}
           active={v.autoSpeak}
           onPress={() => setVoice({ autoSpeak: !v.autoSpeak })}
+        />
+        <Chip
+          testID="voice-gender"
+          icon={UserRound}
+          label={v.voiceGender === 'male' ? 'Male voice' : 'Female voice'}
+          active={false}
+          onPress={() => setVoice({ voiceGender: v.voiceGender === 'male' ? 'female' : 'male' })}
         />
         <Chip
           testID="voice-handsfree"

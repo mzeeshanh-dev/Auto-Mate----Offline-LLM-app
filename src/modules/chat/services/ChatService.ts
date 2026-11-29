@@ -3,7 +3,7 @@ import { logger } from '../../../core/logging/logger';
 import { Store, type ReadableStore } from '../../../core/state/Store';
 import type { SettingsService } from '../../settings/SettingsService';
 import type { InferenceEngine, GenerationResult, PromptMessage } from '../../models/runtime/types';
-import { followUpSuggestions, isRomanUrdu } from '../agent/suggestions';
+import { followUpSuggestions } from '../agent/suggestions';
 import {
   TOOLS_SYSTEM_SECTION,
   formatToolCall,
@@ -492,7 +492,6 @@ export class ChatService {
     const compact =
       estimateMessageTokens(systemPromptFor({ grounded: false, voice })) >
       budget.promptTokens * 0.35;
-    const romanTurn = isRomanUrdu(userText);
     const withTools = (base: string) =>
       toolsAllowed() ? `${base}\n\n${TOOLS_SYSTEM_SECTION}` : base;
     // Tools are offered for ordinary (not yet grounded) answers when the window has room.
@@ -524,7 +523,8 @@ export class ChatService {
     const persistThrottle = this.deps.persistThrottleMs ?? 1500;
     const publish = (force: boolean): void => {
       const t = this.now();
-      const visible = visibleBeforeToolCall(stripThinking(raw));
+      const shown = visibleBeforeToolCall(stripThinking(raw));
+      const visible = hasIndicScript(shown) ? toRomanUrdu(shown) : shown;
       if (force || t - lastUi >= uiThrottle) {
         lastUi = t;
         const phase: ChatPhase = isInsideThinking(raw) ? 'thinking' : 'generating';
@@ -649,9 +649,9 @@ export class ChatService {
     }
 
     let finalText = visibleBeforeToolCall(stripThinking(raw)).trim();
-    // The user wrote Roman Urdu but the model answered in Devanagari/Urdu script:
-    // show it in the script the user reads (small models do this; seen on device).
-    if (romanTurn && hasIndicScript(finalText)) {
+    // Replies are always English or Roman Urdu: Devanagari/Urdu script from the model
+    // is written back in Roman letters (small models drift into it; seen on device).
+    if (hasIndicScript(finalText)) {
       finalText = toRomanUrdu(finalText);
       logger.info('chat.reply_romanised');
     }

@@ -9,6 +9,7 @@ import type {
   TtsEvent,
   TtsInfo,
   TtsPort,
+  VoiceGender,
 } from '../../modules/voice/ports';
 
 function native() {
@@ -31,6 +32,17 @@ const TtsInfoSchema = z.object({
   languages: z
     .record(z.string(), z.enum(['offline', 'online', 'missing_data', 'unsupported']))
     .default({}),
+  voices: z
+    .array(
+      z.object({
+        name: z.string().max(200),
+        locale: z.string().max(20),
+        offline: z.boolean(),
+        gender: z.enum(['female', 'male', 'unknown']),
+      }),
+    )
+    .max(200)
+    .default([]),
 });
 
 /** Microphone capture through the native module; audio stays in memory. */
@@ -85,8 +97,15 @@ export class NativeTts implements TtsPort {
     return parsed.success ? parsed.data : { ready: false, engine: '', languages: {} };
   }
 
-  speak(text: string, languageTag: string, rate: number, utteranceId: string, flush: boolean) {
-    return native().ttsSpeak(text, languageTag, rate, utteranceId, flush);
+  speak(
+    text: string,
+    languageTag: string,
+    rate: number,
+    utteranceId: string,
+    flush: boolean,
+    gender: VoiceGender = 'female',
+  ) {
+    return native().ttsSpeak(text, languageTag, rate, utteranceId, flush, gender);
   }
 
   stop() {

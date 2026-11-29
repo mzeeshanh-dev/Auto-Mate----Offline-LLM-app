@@ -89,7 +89,7 @@ export class FakeStt implements SpeechToTextPort {
 }
 
 export class FakeTts implements TtsPort {
-  spoken: Array<{ text: string; tag: string; flush: boolean; id: string }> = [];
+  spoken: Array<{ text: string; tag: string; flush: boolean; id: string; gender?: string }> = [];
   stops = 0;
   /** Finish utterances immediately (start + done) when true. */
   autoFinish = true;
@@ -99,8 +99,15 @@ export class FakeTts implements TtsPort {
   async info(): Promise<TtsInfo> {
     return { ready: true, engine: 'fake', languages: this.languages };
   }
-  async speak(text: string, tag: string, _rate: number, id: string, flush: boolean) {
-    this.spoken.push({ text, tag, flush, id });
+  async speak(
+    text: string,
+    tag: string,
+    _rate: number,
+    id: string,
+    flush: boolean,
+    gender?: 'female' | 'male',
+  ) {
+    this.spoken.push({ text, tag, flush, id, gender });
     if (this.autoFinish) {
       setTimeout(() => {
         this.emit(id, 'start');

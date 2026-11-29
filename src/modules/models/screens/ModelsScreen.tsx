@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Alert, PermissionsAndroid, Platform, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
+import Animated, { LinearTransition, FadeIn } from 'react-native-reanimated';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   AlertTriangle,
@@ -228,10 +228,8 @@ function ModelCard({ view, index }: { view: ModelView; index: number }): React.J
 
   return (
     <Animated.View
-      entering={FadeInDown.delay(60 * index)
-        .springify()
-        .damping(18)}
-      layout={LinearTransition.springify().damping(18)}
+      entering={FadeIn.delay(60 * index).duration(220)}
+      layout={LinearTransition.duration(200)}
     >
       <Card testID={`model-card-${entry.id}`}>
         <View style={styles.row}>
@@ -289,7 +287,7 @@ function ModelCard({ view, index }: { view: ModelView; index: number }): React.J
           </Pressable>
         </View>
         {showDetails ? (
-          <Animated.View entering={FadeInDown.duration(180)} style={{ marginTop: spacing.xs }}>
+          <Animated.View entering={FadeIn.duration(180)} style={{ marginTop: spacing.xs }}>
             <KeyValue label="Quantization" value={entry.quantization} />
             {isChat ? (
               <KeyValue
@@ -574,7 +572,7 @@ export function ModelsScreen(): React.JSX.Element {
           </Pressable>
           {showHidden ? (
             <Animated.View
-              entering={FadeInDown.duration(200)}
+              entering={FadeIn.duration(200)}
               style={{ marginTop: spacing.sm, gap: 6 }}
             >
               {hidden.map(v => (

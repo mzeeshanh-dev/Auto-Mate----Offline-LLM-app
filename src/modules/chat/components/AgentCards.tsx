@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { Globe, ShieldCheck, Sparkles, WifiOff } from 'lucide-react-native';
 import { useTheme } from '../../../app/theme/ThemeProvider';
 import { AppText, Button } from '../../../shared/components/primitives';
@@ -22,7 +22,7 @@ export function ApprovalCard({
   const { colors, spacing, radius } = useTheme();
   return (
     <Animated.View
-      entering={FadeInUp.springify().damping(16)}
+      entering={FadeIn.duration(220)}
       testID="approval-card"
       accessibilityLiveRegion="polite"
       style={[
@@ -95,12 +95,7 @@ export function SuggestionChips({
   return (
     <View style={styles.chips} testID="suggestions">
       {suggestions.map((s, i) => (
-        <Animated.View
-          key={s}
-          entering={FadeInDown.delay(80 * i)
-            .springify()
-            .damping(16)}
-        >
+        <Animated.View key={s} entering={FadeIn.delay(80 * i).duration(220)}>
           <Pressable
             testID={`followup-${i}`}
             accessibilityRole="button"
