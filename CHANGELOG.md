@@ -2,6 +2,29 @@
 
 All notable changes to this project. Format based on Keep a Changelog; versions follow SemVer.
 
+## [1.5.0] — Unreleased (phase 6: accounts, admin panel, Groq cloud, Tavily, more tools)
+
+### Added
+- **Accounts (testing stage, on this phone):** sign up / sign in, 30-day sessions, PBKDF2-SHA256 (210,000
+  iterations, random salt) done natively, lockout for a minute after 5 wrong passwords. The seeded admin is stored
+  as salt + hash only.
+- **Admin panel:** add and validate Groq keys (encrypted in the Android Keystore), enable/disable, unfreeze, edit
+  per-key RPM/RPD/TPM/TPD limits and see usage bars; choose chat and speech models; add the Tavily key; manage users
+  (disable, role, delete); change the admin password.
+- **Groq cloud:** round robin over the admin's keys with a 97% cutoff. A key is frozen when RPM, RPD, TPM or TPD
+  reaches 97% (counted locally and read from Groq's rate-limit headers) and becomes active again when the counter
+  resets; 429 freezes for retry-after, 401 disables the key. Streaming answers, with the on-device model as the
+  automatic fallback when offline or when no key is usable.
+- **Tools for the cloud model:** web search (consent, stored sources, numbered citations), read web page,
+  date/time, calculator, weather (Open-Meteo), unit conversion, VIN decode (NHTSA), fuel cost, car-loan instalment.
+- **Groq Whisper** (large-v3 / turbo) for speech when online; Urdu is romanised by a small Groq model; the on-device
+  Whisper is the fallback.
+- **Tavily** as the web search provider (falls back to Wikipedia without a key).
+- **Vehicle expert mode** (Settings → Assistant): rules for the Pakistani vehicle market and vehicle tools.
+
+### Changed
+- Chat works without a downloaded model when Groq is available. Groq answers show a "Groq · cloud" badge.
+
 ## [1.4.0] — Unreleased (phase 5: Pakistani Urdu voice, translation, voice gender in speech)
 
 ### Added

@@ -53,6 +53,24 @@ Android 16) and tested on the device. Results below; nothing is claimed that was
 Not tested: speech-to-speech in the Voice tab with a real person speaking; how the Urdu voice sounds (no one
 listened during the test).
 
+## Phase 6 (2026-11-30): accounts, admin panel, Groq cloud, Tavily, tools
+
+| Check | Result |
+|---|---|
+| Tests | ✅ 34 suites / 545 tests (auth with real PBKDF2, key pool freeze/rotation, SSE parsing, tools, agent loop, cloud→on-device fallback) |
+| Release build | ✅ (Kotlin and codegen compile) |
+| Installed and tested on the device | ⏳ **Not done**: the phone was disconnected after the build |
+| Real Groq / Tavily calls | ⏳ **Not done**: no keys were available here. Request and response formats follow Groq's and Tavily's documentation and are covered by tests with fakes only |
+
+Known limits
+- Accounts and keys live in this phone's SQLite and Keystore. Admin changes affect only this phone until the
+  planned server (Next.js on Vercel) exists; the services sit behind small interfaces so they can move.
+- The seeded admin password is known to whoever set up the build; change it in the admin panel.
+- Groq has no Urdu text-to-speech (its voices are English and Saudi Arabic), so replies are still spoken with the
+  phone's Urdu voice.
+- RPM and TPD are not in Groq's headers; they are counted locally against limits the admin enters.
+- On-device Whisper recognition quality was not changed in this phase.
+
 ## Not done or open
 
 - Real spoken input (English and Roman Urdu), TTS voices, the Hindi voice-data prompt, and hands-free mode on the
