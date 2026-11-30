@@ -50,6 +50,18 @@ export interface Spec extends TurboModule {
   /** Resolves "" when the secret is absent. */
   secretGet(name: string): Promise<string>;
   secretDelete(name: string): Promise<void>;
+  /** PBKDF2-HMAC-SHA256, base64. */
+  hashPassword(password: string, saltB64: string, iterations: number): Promise<string>;
+  /** Secure random bytes, base64. */
+  randomBytes(count: number): Promise<string>;
+  /** Groq Whisper upload; the key is read natively by secret name. Returns JSON {status, body, headers}. */
+  groqTranscribe(
+    secretName: string,
+    pcm16Base64: string,
+    model: string,
+    language: string,
+    prompt: string,
+  ): Promise<string>;
   /** Removes model and temp directories not listed in keepJson ([{modelId,version}]). Returns count removed. */
   cleanupOrphans(keepJson: string): Promise<number>;
 }

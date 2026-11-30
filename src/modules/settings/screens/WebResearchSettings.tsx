@@ -18,6 +18,8 @@ import { isHttpsBaseUrl, type SearchProvider } from '../types';
 const BRAVE_KEY = /^[A-Za-z0-9_-]{10,200}$/;
 
 const PROVIDER_HELP: Record<SearchProvider, string> = {
+  tavily:
+    'Full web search built for AI (Tavily), with the relevant text of each page. The admin adds the Tavily key in the admin panel. Without a key, Wikipedia is used.',
   wikipedia:
     'Built in and free, no key needed. Searches Wikipedia, which is updated continuously; best for facts about people, places, events and topics.',
   brave:
@@ -137,6 +139,7 @@ export function WebResearchSettings(): React.JSX.Element {
               void save({ searchProvider });
             }}
             options={[
+              { value: 'tavily', label: 'Tavily' },
               { value: 'wikipedia', label: 'Wikipedia' },
               { value: 'brave', label: 'Brave' },
               { value: 'proxy', label: 'Proxy' },

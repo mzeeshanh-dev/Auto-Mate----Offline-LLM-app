@@ -15,4 +15,6 @@ export type RootStackParamList = {
   Benchmark: undefined;
   Sources: undefined;
   Activity: undefined;
+  Admin: undefined;
+  Auth: undefined;
 };

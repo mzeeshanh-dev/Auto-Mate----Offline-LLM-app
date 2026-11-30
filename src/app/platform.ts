@@ -14,10 +14,13 @@ import {
 } from '../infrastructure/voice/NativeVoice';
 import { HttpSearchClient } from '../modules/search/services/SearchClient';
 import { BraveClient, WikipediaClient } from '../modules/search/web/clients';
+import { TavilyClient } from '../modules/search/web/tavily';
 import { isHttpsBaseUrl } from '../modules/settings/types';
 import { MyMemoryTranslator } from '../modules/translation/MyMemoryTranslator';
 import { nativeSecrets } from '../infrastructure/native/secrets';
 import type { PlatformDeps } from './composition';
+import NativeAutoMate from '../infrastructure/native/specs/NativeAutoMate';
+import { xhrTransport } from '../infrastructure/networking/XhrTransport';
 
 export async function createPlatformDeps(): Promise<PlatformDeps> {
   const db = openOpSqliteDatabase();
@@ -35,8 +38,22 @@ export async function createPlatformDeps(): Promise<PlatformDeps> {
     },
     secrets: nativeSecrets,
     translator: new MyMemoryTranslator(),
+    hasher: {
+      hash: (password, salt, iterations) =>
+        NativeAutoMate!.hashPassword(password, salt, iterations),
+      randomBytes: count => NativeAutoMate!.randomBytes(count),
+    },
+    http: xhrTransport,
+    groqTranscribe: NativeAutoMate
+      ? (secretName, pcm, model, language, prompt) =>
+          NativeAutoMate!.groqTranscribe(secretName, pcm, model, language, prompt)
+      : null,
     searchClientFor: async settings => {
       switch (settings.searchProvider) {
+        case 'tavily': {
+          const key = await nativeSecrets.get('tavily_api_key');
+          return key ? new TavilyClient(key) : new WikipediaClient();
+        }
         case 'wikipedia':
           return new WikipediaClient();
         case 'brave': {

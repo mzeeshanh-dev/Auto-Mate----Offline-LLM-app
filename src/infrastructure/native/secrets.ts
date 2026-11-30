@@ -2,7 +2,7 @@ import { AppError } from '../../core/errors/AppError';
 import NativeAutoMate from './specs/NativeAutoMate';
 
 /** Names the native store accepts (it rejects anything else). */
-export type SecretName = 'brave_api_key';
+export type SecretName = 'brave_api_key' | 'tavily_api_key' | `groq_key_${string}`;
 
 /** User-provided secrets, encrypted with an Android Keystore key. Never logged, never in the APK. */
 export interface SecretPort {

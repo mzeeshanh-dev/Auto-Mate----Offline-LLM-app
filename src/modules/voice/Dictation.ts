@@ -6,6 +6,7 @@ import type { SettingsService } from '../settings/SettingsService';
 import { HighPassFilter } from './audio/pcm';
 import type { AudioCapturePort, PermissionPort, SpeechToTextPort } from './ports';
 import { SAMPLE_RATE, transcribeRecording } from './transcribe';
+import type { CloudTranscriber } from '../cloud/GroqSpeech';
 
 /** Hard cap on one dictation (seconds); recording stops by itself after this. */
 export const MAX_DICTATION_S = 60;
@@ -37,6 +38,8 @@ export interface DictationDeps {
   readonly permissions: PermissionPort;
   readonly settings: SettingsService;
   readonly speechModel: () => InstalledSpeechFiles | null;
+  /** Groq Whisper when online (optional). */
+  readonly cloudStt?: CloudTranscriber | null;
 }
 
 /**
@@ -141,6 +144,7 @@ export class Dictation {
         this.deps.stt,
         chunks,
         this.deps.settings.current.voice.language,
+        this.deps.cloudStt,
       );
       if (session !== this.session) {
         return null;

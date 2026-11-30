@@ -3,6 +3,8 @@ import { concat, keepSegments, normalise } from './audio/pcm';
 import type { SpeechToTextPort } from './ports';
 import { hasIndicScript, toRomanUrdu } from './text/romanUrdu';
 import { cleanTranscript } from './text/transcriptFilter';
+import type { CloudTranscriber } from '../cloud/GroqSpeech';
+import { logger } from '../../core/logging/logger';
 
 export const SAMPLE_RATE = 16000;
 /** Audio kept around each detected speech segment (seconds), so word edges are not clipped. */
@@ -30,6 +32,7 @@ export async function transcribeRecording(
   stt: SpeechToTextPort,
   chunks: readonly Float32Array[],
   language: VoiceLanguage,
+  cloud?: CloudTranscriber | null,
 ): Promise<TranscriptionResult> {
   const recorded = concat(chunks);
   const segments = await stt.detectSpeech(recorded);
@@ -41,7 +44,16 @@ export async function transcribeRecording(
   if (speech.length < MIN_SPEECH_S * SAMPLE_RATE) {
     return { ok: false, hint: 'no_speech' };
   }
-  const raw = await stt.transcribe(normalise(speech), whisperLanguageFor(language));
+  const clean = normalise(speech);
+  // Groq's large Whisper first (much more accurate); on-device Whisper as the fallback.
+  let raw: string | null = null;
+  if (cloud?.available()) {
+    raw = await cloud.transcribe(clean, language).catch(() => null);
+    logger.info('voice.stt_source', { cloud: raw !== null });
+  }
+  if (raw === null) {
+    raw = await stt.transcribe(clean, whisperLanguageFor(language));
+  }
   const cleaned = cleanTranscript(raw);
   if (cleaned.rejected) {
     return { ok: false, hint: cleaned.rejected === 'empty' ? 'no_speech' : 'not_understood' };

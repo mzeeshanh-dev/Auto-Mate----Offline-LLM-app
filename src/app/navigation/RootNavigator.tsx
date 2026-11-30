@@ -19,6 +19,9 @@ import { ActivityScreen } from '../../modules/activity/screens/ActivityScreen';
 import { BenchmarkScreen } from '../../modules/activity/screens/BenchmarkScreen';
 import { SettingsScreen } from '../../modules/settings/screens/SettingsScreen';
 import { MemoryScreen } from '../../modules/memory/screens/MemoryScreen';
+import { AuthScreen } from '../../modules/auth/screens/AuthScreen';
+import { AdminScreen } from '../../modules/admin/screens/AdminScreen';
+import { useServices, useStore } from '../providers/ServicesProvider';
 
 const Tab = createBottomTabNavigator<TabParamList>();
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -48,6 +51,8 @@ function Tabs(): React.JSX.Element {
 
 export function RootNavigator(): React.JSX.Element {
   const theme = useTheme();
+  const { auth } = useServices();
+  const session = useStore(auth.state);
   const navTheme: NavTheme = useMemo(() => {
     const base = theme.scheme === 'dark' ? DarkTheme : DefaultTheme;
     return {
@@ -73,15 +78,33 @@ export function RootNavigator(): React.JSX.Element {
           animation: 'slide_from_right',
         }}
       >
-        <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
-        <Stack.Screen name="Memory" component={MemoryScreen} options={{ title: 'Memory' }} />
-        <Stack.Screen name="Sources" component={SourcesScreen} options={{ title: 'Sources' }} />
-        <Stack.Screen name="Activity" component={ActivityScreen} options={{ title: 'Activity' }} />
-        <Stack.Screen
-          name="Benchmark"
-          component={BenchmarkScreen}
-          options={{ title: 'Benchmark' }}
-        />
+        {session.status !== 'signed_in' ? (
+          // Signed out: only the sign-in screen exists, so nothing else can be opened.
+          <Stack.Screen name="Auth" component={AuthScreen} options={{ headerShown: false }} />
+        ) : (
+          <>
+            <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
+            <Stack.Screen name="Memory" component={MemoryScreen} options={{ title: 'Memory' }} />
+            <Stack.Screen name="Sources" component={SourcesScreen} options={{ title: 'Sources' }} />
+            <Stack.Screen
+              name="Activity"
+              component={ActivityScreen}
+              options={{ title: 'Activity' }}
+            />
+            <Stack.Screen
+              name="Benchmark"
+              component={BenchmarkScreen}
+              options={{ title: 'Benchmark' }}
+            />
+            {session.user?.role === 'admin' ? (
+              <Stack.Screen
+                name="Admin"
+                component={AdminScreen}
+                options={{ title: 'Admin panel' }}
+              />
+            ) : null}
+          </>
+        )}
       </Stack.Navigator>
     </NavigationContainer>
   );

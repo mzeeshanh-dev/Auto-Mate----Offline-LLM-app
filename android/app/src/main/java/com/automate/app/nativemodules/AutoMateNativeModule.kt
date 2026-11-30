@@ -388,6 +388,33 @@ class AutoMateNativeModule(private val ctx: ReactApplicationContext) : NativeAut
     Unit
   }
 
+  // ---- Accounts and cloud helpers ------------------------------------------
+
+  /** PBKDF2-HMAC-SHA256 of a password; returns base64. Runs off the UI thread. */
+  override fun hashPassword(password: String, saltB64: String, iterations: Double, promise: Promise) =
+    runAsync(promise) { CloudHelpers.pbkdf2(password, saltB64, iterations.toInt()) }
+
+  /** Cryptographically secure random bytes, base64. */
+  override fun randomBytes(count: Double, promise: Promise) = runAsync(promise) {
+    CloudHelpers.randomBytes(count.toInt())
+  }
+
+  /**
+   * Speech to text through Groq's Whisper endpoint. The API key is read here from
+   * the Keystore-backed store by name, so it never passes through JavaScript.
+   * Returns JSON {status, body, headers}.
+   */
+  override fun groqTranscribe(
+    secretName: String,
+    pcm16Base64: String,
+    model: String,
+    language: String,
+    prompt: String,
+    promise: Promise,
+  ) = runAsync(promise) {
+    CloudHelpers.groqTranscribe(SecretStore.get(ctx, secretName), pcm16Base64, model, language, prompt)
+  }
+
   override fun cleanupOrphans(keepJson: String, promise: Promise) = runAsync(promise) {
     val keep = JSONArray(keepJson)
     val keepSet = HashSet<String>()

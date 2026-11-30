@@ -32,6 +32,9 @@ import { systemPromptFor } from './prompts';
 import { hasIndicScript, toRomanUrdu } from '../../voice/text/romanUrdu';
 import { alignSelfGender } from '../../voice/text/selfGender';
 import type { TranslatorPort } from '../../translation/MyMemoryTranslator';
+import type { CloudAgent } from '../../cloud/CloudAgent';
+import type { CloudMessage } from '../../cloud/GroqClient';
+import { cloudSystemPrompt } from './prompts';
 import { isInsideThinking, stripThinking } from './thinking';
 
 /** User-visible activity. These map to real pipeline stages, never decoration. */
@@ -104,6 +107,8 @@ export interface ChatServiceDeps {
   readonly metrics?: MetricsPort | null;
   /** Online Roman Urdu ⇄ English translation; used only when the user enabled it. */
   readonly translator?: TranslatorPort | null;
+  /** Groq agent (cloud); the on-device model is the fallback. */
+  readonly cloud?: CloudAgent | null;
   readonly now?: () => number;
   /** Store-update throttle for streamed tokens (ms). */
   readonly uiThrottleMs?: number;
@@ -181,6 +186,7 @@ export class ChatService {
     this.stopRequested = true;
     this.approvalResolver?.('decline');
     this.deps.engine?.stop();
+    this.deps.cloud?.stop();
     logger.info('chat.stop_requested');
   }
 
@@ -233,8 +239,7 @@ export class ChatService {
       this.fail(new AppError('RUNTIME_BUSY', 'A response is already being generated.'));
       return;
     }
-    const model = this.deps.models.getActiveModel();
-    if (!model || !this.deps.engine) {
+    if (!this.canAnswer()) {
       this.fail(new AppError('MODEL_NOT_INSTALLED', 'No model installed'));
       return;
     }
@@ -288,8 +293,7 @@ export class ChatService {
     if (lastUserIdx === -1) {
       return;
     }
-    const model = this.deps.models.getActiveModel();
-    if (!model || !this.deps.engine) {
+    if (!this.canAnswer()) {
       this.fail(new AppError('MODEL_NOT_INSTALLED', 'No model installed'));
       return;
     }
@@ -322,6 +326,12 @@ export class ChatService {
     }
   }
 
+  /** An answer can come from the cloud (Groq) or the installed on-device model. */
+  canAnswer(): boolean {
+    const local = !!this.deps.models.getActiveModel() && !!this.deps.engine;
+    return local || (this.deps.cloud?.available() ?? false);
+  }
+
   // ---------------------------------------------------------------------------
 
   private async generateReply(
@@ -330,6 +340,54 @@ export class ChatService {
     userText: string,
     options: SendOptions,
   ): Promise<void> {
+    const cloud = this.deps.cloud ?? null;
+    if (cloud?.available()) {
+      const assistant = await this.deps.messages.append(
+        {
+          conversationId,
+          role: 'assistant',
+          content: '',
+          status: 'streaming',
+          grounding: 'local',
+          modelId: `groq:${cloud.model}`,
+        },
+        this.now(),
+      );
+      this.store.update(s => ({ ...s, messages: [...s.messages, assistant] }));
+      let published = false;
+      try {
+        await this.runCloudTurn(
+          cloud,
+          assistant,
+          conversationId,
+          history,
+          userText,
+          options,
+          () => {
+            published = true;
+          },
+        );
+        return;
+      } catch (e) {
+        const error = toAppError(e, 'GENERATION_FAILED');
+        const localReady = !!this.deps.models.getActiveModel() && !!this.deps.engine;
+        if (error.code !== 'CLOUD_UNAVAILABLE' || published || !localReady || this.stopRequested) {
+          if (!this.finished.has(assistant.id)) {
+            await this.finishMessage(assistant, '', 'error', 'local', null, error.code).catch(
+              () => undefined,
+            );
+          }
+          throw error;
+        }
+        // Nothing was shown yet: answer with the on-device model instead.
+        logger.info('chat.cloud_fallback');
+        await this.deps.messages.delete(assistant.id).catch(() => undefined);
+        this.store.update(s => ({ ...s, messages: s.messages.filter(m => m.id !== assistant.id) }));
+      } finally {
+        this.finished.delete(assistant.id);
+      }
+    }
+
     const model = this.deps.models.getActiveModel();
     if (!model) {
       throw new AppError('MODEL_NOT_INSTALLED', 'No model installed');
@@ -522,7 +580,12 @@ export class ChatService {
     // Tools are offered for ordinary (not yet grounded) answers when the window has room.
     const toolsAllowed = (): boolean => evidence === null && !compact;
     const buildTurnContext = () => {
-      const base = systemPromptFor({ grounded: evidence !== null, voice, compact });
+      const base = systemPromptFor({
+        grounded: evidence !== null,
+        voice,
+        compact,
+        mode: settings.assistantMode,
+      });
       return buildContext({
         // No extra per-turn language reminder: on device it pushed Qwen3 0.6B from a
         // coherent English reply into Devanagari text. Script is enforced after generation.
@@ -768,6 +831,120 @@ export class ChatService {
       const until = context.droppedUntilSeq;
       void this.deps.summarizer.maybeSummarize(conversationId, until).catch(() => undefined);
     }
+  }
+
+  /** One answer from Groq with tools; throws CLOUD_UNAVAILABLE when Groq cannot be used. */
+  private async runCloudTurn(
+    cloud: CloudAgent,
+    assistant: Message,
+    conversationId: string,
+    history: readonly Message[],
+    userText: string,
+    options: SendOptions,
+    onPublished: () => void,
+  ): Promise<void> {
+    const settings = this.deps.settings.current;
+    const research = this.deps.research ?? null;
+    const voice = options.voice === true;
+    const voiceGender = settings.voice.voiceGender;
+    let webAllowed = false;
+    let notice: MessageNotice | null = null;
+    if (research?.availability) {
+      const available = await research.availability();
+      webAllowed = available.ok;
+      if (!available.ok && options.forceResearch) {
+        notice = available.notice;
+      }
+    }
+    let memories: string[] = [];
+    if (settings.memoryEnabled && this.deps.memory) {
+      memories = await this.deps.memory.relevantMemories(userText, 5);
+    }
+    const summary = await this.deps.summaries.latest(conversationId);
+    const context = buildContext({
+      systemPrompt: cloudSystemPrompt({
+        voice,
+        mode: settings.assistantMode,
+        webTools: webAllowed,
+        today: new Date(this.now()).toDateString(),
+      }),
+      maxHistoryMessages: 24,
+      history,
+      userMessage:
+        options.forceResearch && webAllowed
+          ? `${userText}\n\n(The user asked you to search the web for this.)`
+          : userText,
+      promptBudgetTokens: 7000,
+      summary,
+      memories,
+      evidence: null,
+    });
+    const messages: CloudMessage[] = context.messages.map(m => ({
+      role: m.role === 'tool' ? 'user' : m.role,
+      content: m.content,
+    }));
+    const show = (text: string) => {
+      const visible = alignSelfGender(hasIndicScript(text) ? toRomanUrdu(text) : text, voiceGender);
+      onPublished();
+      this.store.update(s => ({
+        ...s,
+        messages: s.messages.map(m => (m.id === assistant.id ? { ...m, content: visible } : m)),
+      }));
+    };
+    const result = await cloud.run({
+      messages,
+      assistantMessageId: assistant.id,
+      webAllowed,
+      onText: show,
+      onPhase: phase => this.store.update(s => ({ ...s, phase })),
+      requestApproval: query => this.requestApproval(assistant.id, query),
+      stopped: () => this.stopRequested,
+      now: new Date(this.now()),
+    });
+    let finalText = result.text.trim();
+    if (hasIndicScript(finalText)) {
+      finalText = toRomanUrdu(finalText);
+    }
+    finalText = alignSelfGender(finalText, voiceGender);
+    notice = result.notice ?? notice;
+    let grounding: Grounding = 'local';
+    if (research && result.sources.length > 0) {
+      const finalized = await research.finalizeCitations(assistant.id, finalText, result.sources);
+      finalText = finalized.text;
+      notice = finalized.notice ?? notice;
+      grounding = 'web';
+      this.store.update(s => ({ ...s, sources: { ...s.sources, [assistant.id]: result.sources } }));
+    }
+    if (result.finishReason === 'length' && !notice) {
+      notice = 'length_limit';
+    }
+    const cancelled = result.finishReason === 'cancelled' || this.stopRequested;
+    await this.finishMessage(
+      assistant,
+      finalText,
+      cancelled ? 'interrupted' : 'complete',
+      grounding,
+      notice,
+      null,
+      result.tokens,
+    );
+    if (!cancelled && finalText) {
+      this.store.update(s => ({
+        ...s,
+        suggestions: {
+          [assistant.id]: followUpSuggestions({
+            userText,
+            usedWeb: grounding === 'web',
+            answerLength: finalText.length,
+          }),
+        },
+      }));
+    }
+    logger.info('chat.cloud_generated', {
+      tokens: result.tokens,
+      grounding,
+      finish: result.finishReason,
+    });
   }
 
   private async finishMessage(

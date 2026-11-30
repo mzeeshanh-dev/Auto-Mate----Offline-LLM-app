@@ -23,7 +23,9 @@ object SecretStore {
   private const val TRANSFORMATION = "AES/GCM/NoPadding"
   private const val IV_BYTES = 12
   private const val TAG_BITS = 128
-  val ALLOWED_NAMES = setOf("brave_api_key")
+  val ALLOWED_NAMES = setOf("brave_api_key", "tavily_api_key")
+  /** One entry per Groq key added in the admin panel: groq_key_<id>. */
+  private val GROQ_KEY_NAME = Regex("^groq_key_[0-9A-Z]{26}$")
   private const val MAX_VALUE = 512
 
   private fun key(): SecretKey {
@@ -41,7 +43,9 @@ object SecretStore {
   }
 
   private fun requireName(name: String): String {
-    if (name !in ALLOWED_NAMES) throw IllegalArgumentException("unknown secret name")
+    if (name !in ALLOWED_NAMES && !GROQ_KEY_NAME.matches(name)) {
+      throw IllegalArgumentException("unknown secret name")
+    }
     return name
   }
 

@@ -39,6 +39,11 @@ export type AppErrorCode =
   | 'TTS_UNAVAILABLE'
   // Generic
   | 'INVALID_STATE_TRANSITION'
+  | 'AUTH_FAILED'
+  | 'AUTH_LOCKED'
+  | 'AUTH_DISABLED'
+  | 'EMAIL_TAKEN'
+  | 'CLOUD_UNAVAILABLE'
   | 'UNKNOWN';
 
 export class AppError extends Error {
@@ -75,6 +80,16 @@ export function toAppError(value: unknown, fallbackCode: AppErrorCode = 'UNKNOWN
 /** Human-readable, non-technical messages for UI surfaces. */
 export function userMessageFor(error: AppError): string {
   switch (error.code) {
+    case 'AUTH_FAILED':
+      return 'Wrong email or password.';
+    case 'AUTH_LOCKED':
+      return 'Too many wrong attempts. Try again in a minute.';
+    case 'AUTH_DISABLED':
+      return 'This account has been disabled by the admin.';
+    case 'EMAIL_TAKEN':
+      return 'An account with this email already exists.';
+    case 'CLOUD_UNAVAILABLE':
+      return 'The cloud model is unavailable right now.';
     case 'OFFLINE':
       return 'You are offline. Web research is unavailable, but local chat still works.';
     case 'INSUFFICIENT_STORAGE':

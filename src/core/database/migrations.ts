@@ -146,6 +146,49 @@ export const MIGRATIONS: readonly Migration[] = [
       `CREATE INDEX idx_metric_created ON inference_metric(created_at DESC)`,
     ],
   },
+  {
+    version: 3,
+    name: 'accounts_and_cloud_keys',
+    statements: [
+      // Local accounts (testing stage; a server will own these later). Passwords are
+      // PBKDF2-SHA256 hashes with a per-user random salt, never stored in plain text.
+      `CREATE TABLE app_user (
+        id TEXT PRIMARY KEY NOT NULL,
+        email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('admin','user')),
+        status TEXT NOT NULL CHECK (status IN ('active','disabled')),
+        password_hash TEXT NOT NULL,
+        password_salt TEXT NOT NULL,
+        password_iterations INTEGER NOT NULL,
+        failed_attempts INTEGER NOT NULL DEFAULT 0,
+        locked_until INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        last_login_at INTEGER
+      )`,
+      `CREATE TABLE app_session (
+        id TEXT PRIMARY KEY NOT NULL,
+        user_id TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      )`,
+      // Groq API keys. The key itself lives in the Android Keystore-backed secret
+      // store (name groq_key_<id>); this table holds only metadata and usage.
+      `CREATE TABLE groq_key (
+        id TEXT PRIMARY KEY NOT NULL,
+        label TEXT NOT NULL,
+        last4 TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        frozen_until INTEGER NOT NULL DEFAULT 0,
+        freeze_reason TEXT,
+        state_json TEXT NOT NULL DEFAULT '{}',
+        last_validated_at INTEGER,
+        last_error TEXT,
+        created_at INTEGER NOT NULL
+      )`,
+    ],
+  },
 ];
 
 async function currentVersion(db: SqlDatabase): Promise<number> {

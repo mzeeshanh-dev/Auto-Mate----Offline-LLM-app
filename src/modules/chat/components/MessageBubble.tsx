@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Square,
   Volume2,
+  Cloud,
 } from 'lucide-react-native';
 import { AppText, Badge, IconButton } from '../../../shared/components/primitives';
 import { useTheme } from '../../../app/theme/ThemeProvider';
@@ -42,8 +43,19 @@ function GroundingBadge({ message }: { message: Message }): React.JSX.Element | 
   if (message.role !== 'assistant' || message.status === 'streaming') {
     return null;
   }
+  const cloud = message.modelId?.startsWith('groq:') ?? false;
   if (message.grounding === 'web') {
-    return <Badge label="Web-grounded" tone="success" icon={Globe} testID="badge-web" />;
+    return (
+      <Badge
+        label={cloud ? 'Web-grounded · Groq' : 'Web-grounded'}
+        tone="success"
+        icon={Globe}
+        testID="badge-web"
+      />
+    );
+  }
+  if (cloud) {
+    return <Badge label="Groq · cloud" tone="info" icon={Cloud} testID="badge-cloud" />;
   }
   if (message.grounding === 'memory') {
     return <Badge label="Local model + memory · unverified" tone="info" icon={Brain} />;

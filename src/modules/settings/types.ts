@@ -75,7 +75,7 @@ export const SETTINGS_REVISION = 2;
  * - brave: full web and news through the user's own Brave Search API key (stored encrypted on the device);
  * - proxy: a self-hosted Auto Mate search proxy (docs/deployment/search-proxy.md).
  */
-export const SearchProviderSchema = z.enum(['wikipedia', 'brave', 'proxy']);
+export const SearchProviderSchema = z.enum(['tavily', 'wikipedia', 'brave', 'proxy']);
 export type SearchProvider = z.infer<typeof SearchProviderSchema>;
 
 export const AppSettingsSchema = z.object({
@@ -96,6 +96,19 @@ export const AppSettingsSchema = z.object({
    * the user enables it, because message text leaves the phone.
    */
   translationEnabled: z.boolean(),
+  /** General assistant or the vehicle expert (extra rules and tools). */
+  assistantMode: z.enum(['general', 'vehicle']),
+  /**
+   * Use Groq (cloud) when the admin has added keys and the phone is online; the
+   * on-device model is the fallback. Message text is sent to Groq.
+   */
+  cloudEnabled: z.boolean(),
+  /** Groq chat model id (the admin picks from Groq's model list). */
+  cloudModel: z.string().min(1).max(100),
+  /** Small fast Groq model for helper tasks (Roman Urdu clean-up of transcripts). */
+  cloudFastModel: z.string().min(1).max(100),
+  /** Groq Whisper model for speech to text. */
+  cloudSttModel: z.string().min(1).max(100),
   /** Only download models on unmetered networks. */
   downloadOnUnmeteredOnly: z.boolean(),
   /** Inject user-approved memories into prompts. */
@@ -120,6 +133,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   askBeforeSearch: true,
   searchProvider: 'wikipedia',
   translationEnabled: false,
+  assistantMode: 'general',
+  cloudEnabled: true,
+  cloudModel: 'llama-3.3-70b-versatile',
+  cloudFastModel: 'llama-3.1-8b-instant',
+  cloudSttModel: 'whisper-large-v3-turbo',
   downloadOnUnmeteredOnly: false,
   memoryEnabled: true,
   activeModelId: null,

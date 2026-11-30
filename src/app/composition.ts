@@ -40,6 +40,13 @@ import { SqliteSettingsRepository } from '../modules/settings/SettingsRepository
 import { SettingsService } from '../modules/settings/SettingsService';
 import type { AppSettings } from '../modules/settings/types';
 import type { TranslatorPort } from '../modules/translation/MyMemoryTranslator';
+import { AuthService, type PasswordHasher } from '../modules/auth/AuthService';
+import { CloudAgent } from '../modules/cloud/CloudAgent';
+import { GroqClient, type HttpTransport } from '../modules/cloud/GroqClient';
+import { GroqKeyPool } from '../modules/cloud/GroqKeyPool';
+import { GroqSpeech, type NativeGroqTranscribe } from '../modules/cloud/GroqSpeech';
+import { readPage } from '../modules/search/web/clients';
+import { TavilyClient } from '../modules/search/web/tavily';
 import type { SecretPort } from '../infrastructure/native/secrets';
 
 export interface AppServices {
@@ -61,6 +68,9 @@ export interface AppServices {
   readonly dictation: Dictation;
   readonly speaker: SpeechPlayer;
   readonly secrets: SecretPort;
+  readonly auth: AuthService;
+  readonly groqKeys: GroqKeyPool;
+  readonly http: HttpTransport;
 }
 
 export interface VoicePlatform {
@@ -84,7 +94,23 @@ export interface PlatformDeps {
   readonly voice: VoicePlatform;
   /** Online Roman Urdu ⇄ English translation (used only when the user enables it). */
   readonly translator?: TranslatorPort | null;
+  /** PBKDF2 hashing and secure randomness (native). */
+  readonly hasher?: PasswordHasher;
+  /** Streaming HTTP for Groq. */
+  readonly http?: HttpTransport;
+  /** Groq Whisper upload done natively (the key stays out of JavaScript). */
+  readonly groqTranscribe?: NativeGroqTranscribe | null;
 }
+
+/** Used when a platform does not provide networking (tests): every request fails. */
+const OFFLINE_HTTP: HttpTransport = {
+  post: () => Promise.reject(new Error('no network in this environment')),
+  get: () => Promise.reject(new Error('no network in this environment')),
+};
+const UNAVAILABLE_HASHER: PasswordHasher = {
+  hash: () => Promise.reject(new Error('password hashing is not available')),
+  randomBytes: () => Promise.reject(new Error('secure random is not available')),
+};
 
 export async function createAppServices(deps: PlatformDeps): Promise<AppServices> {
   const startedAt = Date.now();
@@ -123,6 +149,33 @@ export async function createAppServices(deps: PlatformDeps): Promise<AppServices
     clientFor: deps.searchClientFor,
   });
 
+  const http = deps.http ?? OFFLINE_HTTP;
+  const auth = new AuthService(deps.db, deps.hasher ?? UNAVAILABLE_HASHER);
+  await auth.init();
+
+  const groqKeys = new GroqKeyPool(deps.db, deps.secrets, key => GroqClient.validateKey(http, key));
+  await groqKeys.init();
+  const groq = new GroqClient(groqKeys, http);
+  const isOnline = () => deps.network.state.getSnapshot().online !== false;
+  const cloud = new CloudAgent({
+    client: groq,
+    pool: groqKeys,
+    settings,
+    research,
+    isOnline,
+    readWebpage: async url => {
+      const tavilyKey = await deps.secrets.get('tavily_api_key').catch(() => null);
+      if (tavilyKey) {
+        return new TavilyClient(tavilyKey).readPage(url).catch(() => null);
+      }
+      const page = await readPage(fetch, url).catch(() => null);
+      return page ? page.text.slice(0, 8000) : null;
+    },
+  });
+  const cloudStt = deps.groqTranscribe
+    ? new GroqSpeech(groqKeys, groq, settings, deps.groqTranscribe, isOnline)
+    : null;
+
   const chat = new ChatService({
     conversations,
     messages,
@@ -135,6 +188,7 @@ export async function createAppServices(deps: PlatformDeps): Promise<AppServices
     summarizer: new SummaryService(deps.engine, messages, summaries),
     metrics,
     translator: deps.translator ?? null,
+    cloud,
   });
   await chat.recover();
 
@@ -147,7 +201,8 @@ export async function createAppServices(deps: PlatformDeps): Promise<AppServices
     chat,
     settings,
     speechModel: () => models.getSpeechModel(),
-    hasChatModel: () => models.getActiveModel() !== null,
+    hasChatModel: () => models.getActiveModel() !== null || cloud.available(),
+    cloudStt,
   });
   const dictation = new Dictation({
     audio: deps.voice.audio,
@@ -155,6 +210,7 @@ export async function createAppServices(deps: PlatformDeps): Promise<AppServices
     permissions: deps.voice.permissions,
     settings,
     speechModel: () => models.getSpeechModel(),
+    cloudStt,
   });
   const speaker = new SpeechPlayer(deps.voice.tts, settings);
 
@@ -178,5 +234,8 @@ export async function createAppServices(deps: PlatformDeps): Promise<AppServices
     dictation,
     speaker,
     secrets: deps.secrets,
+    auth,
+    groqKeys,
+    http,
   };
 }

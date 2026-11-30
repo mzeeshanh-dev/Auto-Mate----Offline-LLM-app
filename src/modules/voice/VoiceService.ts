@@ -8,6 +8,7 @@ import type { VoiceLanguage } from '../settings/types';
 import { DEFAULT_ENDPOINTER, Endpointer } from './audio/endpointer';
 import { HighPassFilter } from './audio/pcm';
 import { SAMPLE_RATE, transcribeRecording } from './transcribe';
+import type { CloudTranscriber } from '../cloud/GroqSpeech';
 import type {
   AudioCapturePort,
   CaptureInfo,
@@ -68,6 +69,8 @@ export interface VoiceServiceDeps {
   readonly chat: ChatService;
   readonly settings: SettingsService;
   readonly speechModel: () => InstalledSpeechFiles | null;
+  /** Groq Whisper when online (optional). */
+  readonly cloudStt?: CloudTranscriber | null;
   readonly hasChatModel: () => boolean;
 }
 
@@ -265,7 +268,7 @@ export class VoiceService {
       const chunks = this.chunks;
       this.chunks = [];
       const language = this.deps.settings.current.voice.language;
-      const result = await transcribeRecording(this.deps.stt, chunks, language);
+      const result = await transcribeRecording(this.deps.stt, chunks, language, this.deps.cloudStt);
       if (turn !== this.turn) {
         return;
       }

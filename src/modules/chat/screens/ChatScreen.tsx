@@ -58,7 +58,7 @@ export const PHASE_LABEL: Record<ChatPhase, string> = {
 };
 
 export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
-  const { chat, models, network, settings, memory, dictation, speaker } = useServices();
+  const { chat, models, network, settings, memory, dictation, speaker, groqKeys } = useServices();
   const speaking = useStore(speaker.state).messageId;
   const state = useStore(chat.state);
   const modelsState = useStore(models.state);
@@ -71,6 +71,11 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
 
   const active = modelsState.activeModelId ? models.getActiveModel() : null;
   const hasModel = active !== null;
+  useStore(groqKeys.keys); // re-render when keys change or unfreeze
+  const cloudReady = appSettings.cloudEnabled && net.online !== false && groqKeys.hasUsableKey();
+  // A reply can come from Groq (online) or the on-device model.
+  const canChat = hasModel || cloudReady;
+  const modeLabel = appSettings.assistantMode === 'vehicle' ? ' · Vehicle mode' : '';
   const requestedId = route.params?.conversationId;
 
   useEffect(() => {
@@ -89,7 +94,11 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
             Auto Mate
           </AppText>
           <AppText variant="caption" muted numberOfLines={1} testID="model-indicator">
-            {active ? `${active.displayName} · on-device` : 'No model installed'}
+            {cloudReady
+              ? `Groq · ${appSettings.cloudModel}${modeLabel}`
+              : active
+              ? `${active.displayName} · on-device${modeLabel}`
+              : 'No model installed'}
           </AppText>
         </View>
       ),
@@ -115,14 +124,23 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
         </View>
       ),
     });
-  }, [navigation, active, net.online, state.busy, chat]);
+  }, [
+    navigation,
+    active,
+    net.online,
+    state.busy,
+    chat,
+    cloudReady,
+    appSettings.cloudModel,
+    modeLabel,
+  ]);
 
   const scrollToEnd = useCallback(() => {
     requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
   }, []);
 
   const lastMessage = state.messages[state.messages.length - 1];
-  const canRegenerate = !state.busy && hasModel && lastMessage?.role === 'assistant';
+  const canRegenerate = !state.busy && canChat && lastMessage?.role === 'assistant';
   // The globe button asks for a search explicitly; the configured provider decides where it goes.
   const researchAvailable = true;
   const pending = state.pendingAction;
@@ -192,7 +210,7 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
   return (
     <Screen testID="chat-screen">
       <Animated.View ref={keyboard.ref} style={[styles.flex, keyboard.style]}>
-        {!hasModel ? (
+        {!canChat ? (
           <EmptyState
             testID="empty-no-model"
             icon={Download}
@@ -302,7 +320,7 @@ export function ChatScreen({ navigation, route }: Props): React.JSX.Element {
 
         <Composer
           busy={state.busy}
-          disabled={!hasModel}
+          disabled={!canChat}
           researchAvailable={researchAvailable}
           onSend={(text, forceResearch) => {
             void chat.send(text, { forceResearch });

@@ -8,7 +8,10 @@ import {
   Brain,
   ChevronRight,
   Gauge,
+  LogOut,
+  Shield,
   Trash2,
+  UserRound,
   Volume2,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -73,7 +76,9 @@ function LinkRow({
 }
 
 export function SettingsScreen(): React.JSX.Element {
-  const { settings, conversations, chat, models, speaker } = useServices();
+  const { settings, conversations, chat, models, speaker, auth } = useServices();
+  const session = useStore(auth.state);
+  const { colors } = useTheme();
   const current = useStore(settings.state);
   const modelsState = useStore(models.state);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -120,6 +125,67 @@ export function SettingsScreen(): React.JSX.Element {
 
   return (
     <Screen scroll testID="settings-screen">
+      <SectionHeader title="Account" />
+      <Card>
+        <View style={styles.genderRow}>
+          <View style={[styles.avatar, { backgroundColor: colors.accent }]}>
+            <UserRound size={22} color={colors.accentText} />
+          </View>
+          <View style={styles.flex}>
+            <AppText variant="bodyStrong">{session.user?.name ?? ''}</AppText>
+            <AppText variant="caption" muted>
+              {session.user?.email ?? ''}
+              {session.user?.role === 'admin' ? ' · Admin' : ''}
+            </AppText>
+          </View>
+        </View>
+        {session.user?.role === 'admin' ? (
+          <Button
+            testID="open-admin"
+            kind="secondary"
+            label="Admin panel"
+            icon={Shield}
+            onPress={() => navigation.navigate('Admin')}
+          />
+        ) : null}
+        <Button
+          testID="sign-out"
+          kind="ghost"
+          label="Sign out"
+          icon={LogOut}
+          onPress={() =>
+            Alert.alert('Sign out?', 'You will need your password to sign in again.', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Sign out', style: 'destructive', onPress: () => void auth.signOut() },
+            ])
+          }
+        />
+      </Card>
+
+      <SectionHeader title="Assistant" />
+      <Card>
+        <Segmented<'general' | 'vehicle'>
+          testID="settings-assistant-mode"
+          value={current.assistantMode}
+          onChange={assistantMode => void save({ assistantMode })}
+          options={[
+            { value: 'general', label: 'General' },
+            { value: 'vehicle', label: 'Vehicle expert' },
+          ]}
+        />
+        <AppText variant="caption" muted style={{ marginTop: 6 }}>
+          {current.assistantMode === 'vehicle'
+            ? 'Car and motorcycle expert for Pakistan: prices (searched online), specs, fuel average, maintenance, faults, registration, loans and fuel cost.'
+            : 'A general assistant for any topic, with Pakistan as the default context.'}
+        </AppText>
+        <ToggleRow
+          label="Use Groq cloud when available"
+          description="Faster and much smarter answers and voice recognition when online and the admin has added Groq keys. Message text is sent to Groq. Off: everything stays on this phone."
+          value={current.cloudEnabled}
+          onValueChange={cloudEnabled => void save({ cloudEnabled })}
+        />
+      </Card>
+
       <SectionHeader title="Appearance" />
       <Card>
         <Segmented<ThemeMode>
@@ -378,6 +444,13 @@ export function SettingsScreen(): React.JSX.Element {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   genderRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 6 },
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   link: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
   linkIcon: {
     width: 36,
